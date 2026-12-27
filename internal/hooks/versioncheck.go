@@ -17,7 +17,7 @@ import (
 
 // SupportedPipesHubVersion is the PipesHub release this SDK version is built for.
 // Bump it with each SDK release.
-const SupportedPipesHubVersion = "1.0.0"
+const SupportedPipesHubVersion = "2.0.0"
 
 const (
 	apiPrefix     = "/api/v1"

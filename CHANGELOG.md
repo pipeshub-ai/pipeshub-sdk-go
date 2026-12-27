@@ -1,5 +1,66 @@
 # Changelog
 
+## 3.0.0
+
+Built for PipesHub [v2.0.0](https://github.com/pipeshub-ai/pipeshub-ai/releases/tag/v2.0.0). Against another PipesHub release the SDK still works, but it logs one warning, and calls that release does not have fail.
+
+### What's new
+
+- **Exact search:** `SemanticSearch.GrepRecords` finds an exact string or a regular expression in your records and returns the matching lines.
+- **Entity search:** `SemanticSearch.SearchEntities` finds people, topics, projects and other entities by name or meaning. `SemanticSearch.EntityNeighbors` returns an entity's records and related entities.
+- **Temporary chats:** pass `Temporary` when you start a streamed chat, and delete it for good with `Conversations.PurgeTemporaryConversation`.
+- **Filters on chat:** limit an answer to records created or modified between two dates with `CreatedAfter`, `CreatedBefore`, `ModifiedAfter` and `ModifiedBefore`.
+- **Uploads:** `KnowledgeBase.GetUploadReadiness` says whether an upload would be accepted before you send any file.
+- **Connectors:** `ConnectorInstances.GetConnectorDeletionStatus` reports how far a connector's removal has got.
+- **Personal access tokens:** `PersonalAccessTokens.UpdatePersonalAccessTokenKnowledgeLimit` changes what one of your own tokens can see.
+- **Paging:** `Connector.NavigateKnowledgeGraph` and `KnowledgeBase.ListTrash` accept a `Cursor`, which pages past the limit on page numbers.
+
+### Fixes
+
+- **Request ids:** the id the SDK sends with each request no longer contains your user id. `RequestID()` on an `apierrors.APIError` returns the id to quote when you report a failure.
+
+### Breaking changes and how to fix them
+
+#### The import path ends in `/v3`
+
+Replace `github.com/pipeshub-ai/pipeshub-sdk-go/v2` with `github.com/pipeshub-ai/pipeshub-sdk-go/v3` in your imports, then run:
+
+```bash
+go get github.com/pipeshub-ai/pipeshub-sdk-go/v3
+```
+
+#### Chat and agents need a token that belongs to a person
+
+A chat or agent call made with an app's own `client_credentials` token now gets a `403`. Use a [personal access token](https://docs.pipeshub.com/developer/personal-access-tokens), or an OAuth token a person signed in for. Search still works with it.
+
+#### Personal access tokens always expire
+
+`PersonalAccessTokens.CreatePersonalAccessToken` no longer accepts `"never"` for `ExpiryDays`. Use `7`, `30`, `90` or `365`. Tokens you already have keep their expiry.
+
+#### Some errors have another status
+
+| Call | Before | Now |
+|---|---|---|
+| `UserAccount.ResetPassword` with a wrong current password | `401` | `400` |
+| `Connector.GetRecordContent` of a record that does not exist | `403` | `404` |
+| Archiving what is already archived, or unarchiving what is not (conversations, agent conversations, searches) | `400` | `409` |
+| `OAuthApps.SuspendOAuthApp` on a suspended app, `OAuthApps.ActivateOAuthApp` on an active one | `400` | `409` |
+
+#### A chat that fails now raises an error
+
+`Conversations.CreateConversation`, `Conversations.AddMessage`, `Agents.CreateAgentConversation` and `Agents.AddAgentConversationMessage` used to return a normal result when the model failed partway. They now fail with that error's status, for example `429` for a rate limit. Handle the error instead of checking the answer for `"Error"`.
+
+#### Some fields can be empty, and some are gone
+
+- The name, type and connector of a source in a message's `AppliedFilters`, and the record name in a citation's metadata, can be missing. Check them before you use them.
+- `KnowledgeBase.DeleteRecord` no longer returns `SoftDeleted` and `BatchId`.
+- `OpenIDConnect.OauthUserInfo` no longer returns `Picture`.
+
+#### Some arguments are stricter
+
+- `Conversations.RegenerateAnswer` accepts only `agent`, `internal_search` or `web_search` as `ChatMode`.
+- When you create or configure a connector with filters, `sync` and `indexing` each need `Values`.
+
 ## 1.7.0
 
 Compatible with PipesHub [v0.9.1](https://github.com/pipeshub-ai/pipeshub-ai/releases/tag/v0.9.1). This version is generated from the PipesHub v0.9.1 API spec. The changes for all three SDKs are also in the [PipesHub changelog](https://github.com/pipeshub-ai/pipeshub-ai/blob/main/changelog/0.9.0.md#sdks--170-typescript-python-go).
