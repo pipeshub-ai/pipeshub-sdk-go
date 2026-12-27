@@ -13,7 +13,7 @@ Built for PipesHub [v2.0.0](https://github.com/pipeshub-ai/pipeshub-ai/releases/
 - **Uploads:** `KnowledgeBase.GetUploadReadiness` says whether an upload would be accepted before you send any file.
 - **Connectors:** `ConnectorInstances.GetConnectorDeletionStatus` reports how far a connector's removal has got.
 - **Personal access tokens:** `PersonalAccessTokens.UpdatePersonalAccessTokenKnowledgeLimit` changes what one of your own tokens can see.
-- **Paging:** `Connector.NavigateKnowledgeGraph` and `KnowledgeBase.ListTrash` accept a `Cursor`, which pages past the limit on page numbers.
+- **Paging:** `Connector.NavigateKnowledgeGraph` accepts a `Cursor`, which pages past the limit on page numbers.
 
 ### Fixes
 
@@ -37,6 +37,25 @@ A chat or agent call made with an app's own `client_credentials` token now gets 
 
 `PersonalAccessTokens.CreatePersonalAccessToken` no longer accepts `"never"` for `ExpiryDays`. Use `7`, `30`, `90` or `365`. Tokens you already have keep their expiry.
 
+#### Connector credentials need a signed-in session
+
+These calls now answer `403` to a personal access token or an OAuth access token. Use the PipesHub app, or the access token you get by signing in with `UserAccount.Authenticate`.
+
+- `OAuthConfiguration.CreateOAuthConfig`, `OAuthConfiguration.UpdateOAuthConfig` and `OAuthConfiguration.DeleteOAuthConfig`
+- `ConnectorConfiguration.UpdateConnectorAuthConfig`
+- `ConnectorInstances.CreateConnectorInstance` and `ConnectorConfiguration.UpdateConnectorConfig`, when they carry credentials. Sync and filter settings still work with a token.
+- `ConnectorRegistry.TestConnectorConnection`, when it carries credentials. To test the saved ones with a token, send `ConnectorID` and an empty `Auth`.
+
+The password calls in `UserAccount` and the changes in `OrganizationAuthConfig` need a signed-in session too.
+
+#### Deleting from a collection is permanent
+
+A collection has no trash any more, even if your server had it turned on in Labs. Keep your own copy of anything you may need again.
+
+- `KnowledgeBase.DeleteRecord` and `KnowledgeBase.DeleteFolder` delete for good. `DeleteRecord` no longer returns `SoftDeleted` and `BatchID`.
+- `KnowledgeBase.ListTrash` and `KnowledgeBase.RestoreRecord` always answer `403`.
+- `KnowledgeBase.RestoreRecords` answers `200`, with `code: 403` for every id.
+
 #### Some errors have another status
 
 | Call | Before | Now |
@@ -53,7 +72,6 @@ A chat or agent call made with an app's own `client_credentials` token now gets 
 #### Some fields can be empty, and some are gone
 
 - The name, type and connector of a source in a message's `AppliedFilters`, and the record name in a citation's metadata, can be missing. Check them before you use them.
-- `KnowledgeBase.DeleteRecord` no longer returns `SoftDeleted` and `BatchId`.
 - `OpenIDConnect.OauthUserInfo` no longer returns `Picture`.
 
 #### Some arguments are stricter
