@@ -3,13 +3,13 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
-// GoogleCredentials - Google ID token wrapped in an object, as Google's sign-in button returns it. Only the
-// first token check reads `credential`; the second one (`authenticateWithGoogle`) is
-// handed the whole object, so by code reading a sign-in sent this way ends in `500`
-// even with a valid token. Send the bare token string instead.
+// GoogleCredentials - Google ID token wrapped in an object: the `credential` field of Google's sign-in button
+// response. Signs in the same as sending the bare token string. Without a non-empty
+// string `credential` the sign-in answers `400`. The response's other fields, such as
+// `select_by`, may be sent as they are; they are ignored.
 type GoogleCredentials struct {
 	// Google ID token (JWT)
 	Credential string `json:"credential"`

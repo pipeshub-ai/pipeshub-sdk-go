@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type DeleteAgentConversationByIDRequest struct {
@@ -28,7 +28,7 @@ func (d *DeleteAgentConversationByIDRequest) GetConversationID() string {
 
 type DeleteAgentConversationByIDResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// Conversation deleted or no-op delete completed successfully
+	// Conversation deleted
 	AgentConversationDeleteResponse *components.AgentConversationDeleteResponse
 }
 

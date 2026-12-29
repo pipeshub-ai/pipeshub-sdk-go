@@ -5,7 +5,7 @@ package components
 import (
 	"errors"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type ConfigType string
@@ -166,7 +166,7 @@ func (u Config) MarshalJSON() ([]byte, error) {
 type CreateOAuthConfigRequestConfig struct {
 	// OAuth client ID from your OAuth application
 	ClientID *string `json:"clientId,omitzero"`
-	// OAuth client secret; never in the create response, and returned by GET only to admins (masked when HIDE_SECRET_CONFIG is on)
+	// OAuth client secret; never in the create response, and returned by GET only to admins (masked unless the server sets HIDE_SECRET_CONFIG=false)
 	ClientSecret *string `json:"clientSecret,omitzero"`
 	// Azure tenant ID (required only for Microsoft connectors)
 	TenantID             *string           `json:"tenantId,omitzero"`

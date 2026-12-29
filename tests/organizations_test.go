@@ -4,9 +4,9 @@ package tests
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"testing"

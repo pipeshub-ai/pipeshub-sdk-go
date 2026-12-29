@@ -48,7 +48,7 @@ func (e *AgentMessageStreamSSEEventEvent) IsExact() bool {
 //
 // `event` carries the AG-UI type name and `data` is a JSON-encoded
 // object that includes a `"type"` field matching `event`, plus
-// type-specific fields. The public route requires `chatMode: quick`.
+// type-specific fields. A request without `chatMode` runs in `quick`.
 // Forwarded lifecycle events may carry `runId`, `threadId`, and
 // `parentRunId`. Stable gateway-generated top-level outcomes:
 //
@@ -58,6 +58,7 @@ func (e *AgentMessageStreamSSEEventEvent) IsExact() bool {
 //     parsed, citations are saved, and the updated conversation is
 //     persisted. The gateway emits `{ type, result }`; `result` carries
 //     `{ conversation, recordsUsed, meta }`.
+//     Optional `result.meta.searchDegraded` (`true`) is present only when a search behind the answer was answered from a partial search.
 //   - `RUN_ERROR` — fired for runtime failures after the stream has
 //     already started, including conversation lookup failures, upstream
 //     AI startup failures, save failures, and stream transport errors.
@@ -66,6 +67,16 @@ func (e *AgentMessageStreamSSEEventEvent) IsExact() bool {
 // `threadId`, or `parentRunId`.
 // Clients should ignore unknown event names rather than treating them
 // as errors.
+//
+// An agent run that can't use some of its tools for this requester
+// (an action or MCP server they have not connected) still answers with
+// the rest. The model sees each one as a stub that runs nothing; the
+// saved answer carries, as `unavailableTools` (each marked `needed`),
+// only those whose stub it called. A
+// service-account agent missing its own tools is refused instead:
+// `RUN_ERROR` with `code` `toolset_config_missing` or
+// `mcp_server_config_missing` and
+// `details: { agentId, serviceAccount: true, items: UnavailableTool[], servers }`.
 type AgentMessageStreamSSEEvent struct {
 	Event *AgentMessageStreamSSEEventEvent `json:"event,omitzero"`
 	// JSON-encoded event payload. The decoded JSON includes a `"type"`

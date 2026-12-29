@@ -3,9 +3,9 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type GetFilterFieldOptionsRequest struct {
@@ -43,6 +43,12 @@ type GetFilterFieldOptionsRequest struct {
 	// Blank values are dropped.
 	//
 	ExcludeContextGroupPath []string `queryParam:"style=form,explode=true,name=excludeContextGroupPath"`
+	// Saved values of this filter to look up instead of listing options,
+	// at most 100 (more is refused with `400`). Repeat the parameter:
+	// `?ids=123&ids=456`; the bracketed form `?ids[]=123&ids[]=456` is
+	// accepted too. Blank and repeated values are dropped.
+	//
+	Ids []string `queryParam:"style=form,explode=true,name=ids"`
 }
 
 func (g GetFilterFieldOptionsRequest) MarshalJSON() ([]byte, error) {
@@ -112,6 +118,13 @@ func (g *GetFilterFieldOptionsRequest) GetExcludeContextGroupPath() []string {
 	return g.ExcludeContextGroupPath
 }
 
+func (g *GetFilterFieldOptionsRequest) GetIds() []string {
+	if g == nil {
+		return nil
+	}
+	return g.Ids
+}
+
 type OptionObj struct {
 	// Value to store in the filter selection
 	ID *string `json:"id,omitzero"`
@@ -144,6 +157,21 @@ type GetFilterFieldOptionsResponseBody struct {
 	Cursor optionalnullable.OptionalNullable[string] `json:"cursor,omitzero"`
 	// Informational message, only when the connector sets one
 	Message optionalnullable.OptionalNullable[string] `json:"message,omitzero"`
+	// Only for a lookup with `ids`, when the connector can look the
+	// filter's values up: the values that name nothing any more.
+	//
+	Missing []string `json:"missing,omitzero"`
+}
+
+func (g GetFilterFieldOptionsResponseBody) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(g, "", false)
+}
+
+func (g *GetFilterFieldOptionsResponseBody) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &g, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (g *GetFilterFieldOptionsResponseBody) GetSuccess() bool {
@@ -193,6 +221,13 @@ func (g *GetFilterFieldOptionsResponseBody) GetMessage() optionalnullable.Option
 		return nil
 	}
 	return g.Message
+}
+
+func (g *GetFilterFieldOptionsResponseBody) GetMissing() []string {
+	if g == nil {
+		return nil
+	}
+	return g.Missing
 }
 
 type GetFilterFieldOptionsResponse struct {

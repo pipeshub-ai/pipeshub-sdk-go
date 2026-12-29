@@ -3,8 +3,9 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
+	"time"
 )
 
 // Kind - Whether this account is a person who signs in (`human`) or a
@@ -56,6 +57,72 @@ func (e *Role) IsExact() bool {
 	return false
 }
 
+// Purge - The purge's progress on a deleted user.
+type Purge struct {
+	// When the purge was asked for (epoch ms).
+	RequestedAt *float64 `json:"requestedAt,omitzero"`
+	Attempts    *int64   `json:"attempts,omitzero"`
+	LastError   *string  `json:"lastError,omitzero"`
+	// The admin who took over what the deleted user owned; absent when nobody could.
+	HeirUserID *string `json:"heirUserId,omitzero"`
+}
+
+func (p *Purge) GetRequestedAt() *float64 {
+	if p == nil {
+		return nil
+	}
+	return p.RequestedAt
+}
+
+func (p *Purge) GetAttempts() *int64 {
+	if p == nil {
+		return nil
+	}
+	return p.Attempts
+}
+
+func (p *Purge) GetLastError() *string {
+	if p == nil {
+		return nil
+	}
+	return p.LastError
+}
+
+func (p *Purge) GetHeirUserID() *string {
+	if p == nil {
+		return nil
+	}
+	return p.HeirUserID
+}
+
+type HarnessMemoryAgent struct {
+	AgentKey          string `json:"agentKey"`
+	DefinitionVersion int64  `json:"definitionVersion"`
+	// Epoch milliseconds, UTC
+	GrantedAt int64 `json:"grantedAt"`
+}
+
+func (h *HarnessMemoryAgent) GetAgentKey() string {
+	if h == nil {
+		return ""
+	}
+	return h.AgentKey
+}
+
+func (h *HarnessMemoryAgent) GetDefinitionVersion() int64 {
+	if h == nil {
+		return 0
+	}
+	return h.DefinitionVersion
+}
+
+func (h *HarnessMemoryAgent) GetGrantedAt() int64 {
+	if h == nil {
+		return 0
+	}
+	return h.GrantedAt
+}
+
 // RefreshTokenUser - User record returned with a refreshed access token
 type RefreshTokenUser struct {
 	// User ID
@@ -98,6 +165,16 @@ type RefreshTokenUser struct {
 	IsDeleted             bool  `json:"isDeleted"`
 	// ID of user who deleted this user
 	DeletedBy *string `json:"deletedBy,omitzero"`
+	// When the user was deleted; the purge runs once the grace window after it has passed.
+	DeletedAt *time.Time `json:"deletedAt,omitzero"`
+	// The purge's progress on a deleted user.
+	Purge *Purge `json:"purge,omitzero"`
+	// The default chat's coding engine the user chose (ENGPICK): an engine kind or `none`; absent: the org's default
+	CodingEngine *string `json:"codingEngine,omitzero"`
+	// The user turned their own agent memory off (`PUT /agent-harness/memories/preference`); absent: on
+	HarnessMemoryOff *bool `json:"harnessMemoryOff,omitzero"`
+	// Agents the user did not author that may read the user's memory, each for the agent version the user agreed to; absent: none
+	HarnessMemoryAgents []HarnessMemoryAgent `json:"harnessMemoryAgents,omitzero"`
 	// Base64-encoded data URI of the user's display picture
 	ProfilePicture optionalnullable.OptionalNullable[string] `json:"profilePicture,omitzero"`
 	Slug           string                                    `json:"slug"`
@@ -248,6 +325,41 @@ func (r *RefreshTokenUser) GetDeletedBy() *string {
 		return nil
 	}
 	return r.DeletedBy
+}
+
+func (r *RefreshTokenUser) GetDeletedAt() *time.Time {
+	if r == nil {
+		return nil
+	}
+	return r.DeletedAt
+}
+
+func (r *RefreshTokenUser) GetPurge() *Purge {
+	if r == nil {
+		return nil
+	}
+	return r.Purge
+}
+
+func (r *RefreshTokenUser) GetCodingEngine() *string {
+	if r == nil {
+		return nil
+	}
+	return r.CodingEngine
+}
+
+func (r *RefreshTokenUser) GetHarnessMemoryOff() *bool {
+	if r == nil {
+		return nil
+	}
+	return r.HarnessMemoryOff
+}
+
+func (r *RefreshTokenUser) GetHarnessMemoryAgents() []HarnessMemoryAgent {
+	if r == nil {
+		return nil
+	}
+	return r.HarnessMemoryAgents
 }
 
 func (r *RefreshTokenUser) GetProfilePicture() optionalnullable.OptionalNullable[string] {

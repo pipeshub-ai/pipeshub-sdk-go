@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -268,6 +268,32 @@ func (e *ConversationAccessLevel) IsExact() bool {
 	return false
 }
 
+// ConversationRole - Computed per request. The requester's role: `owner`; a `write`
+// share is `collaborator`, a `read` share (or no share, such as a
+// project member) is `viewer`.
+type ConversationRole string
+
+const (
+	ConversationRoleOwner        ConversationRole = "owner"
+	ConversationRoleCollaborator ConversationRole = "collaborator"
+	ConversationRoleViewer       ConversationRole = "viewer"
+)
+
+func (e ConversationRole) ToPointer() *ConversationRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *ConversationRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "owner", "collaborator", "viewer":
+			return true
+		}
+	}
+	return false
+}
+
 // ConversationProjectVisibility - Only meaningful when `projectId` is set. `private` (default)
 // keeps the conversation visible to its owner only; `project`
 // exposes it to every member of the linked project. See
@@ -346,6 +372,8 @@ type Conversation struct {
 	ConversationErrors []ConversationConversationError `json:"conversationErrors,omitzero"`
 	// Free-form metadata attached to the conversation.
 	Metadata map[string]any `json:"metadata,omitzero"`
+	// The conversation's change counter; it goes up each time the conversation changes.
+	Rev *int64 `json:"rev,omitzero"`
 	// Unix timestamp of last activity
 	LastActivityAt *int64     `json:"lastActivityAt,omitzero"`
 	CreatedAt      *time.Time `json:"createdAt,omitzero"`
@@ -358,6 +386,11 @@ type Conversation struct {
 	// their entry in `sharedWith`, or `read` by default.
 	//
 	AccessLevel *ConversationAccessLevel `json:"accessLevel,omitzero"`
+	// Computed per request. The requester's role: `owner`; a `write`
+	// share is `collaborator`, a `read` share (or no share, such as a
+	// project member) is `viewer`.
+	//
+	Role *ConversationRole `json:"role,omitzero"`
 	// The project this conversation is linked to, if any. Set via
 	// `PUT /conversations/{conversationId}/project` or at creation
 	// time; absent on conversations that were never linked.
@@ -369,6 +402,11 @@ type Conversation struct {
 	// `PATCH /conversations/{conversationId}/project-visibility`.
 	//
 	ProjectVisibility optionalnullable.OptionalNullable[ConversationProjectVisibility] `json:"projectVisibility,omitzero"`
+	// The conversation runs on the durable agent harness (returned by
+	// the conversation detail reads). A client reads which harness the
+	// chat is on from this, not from its latest answer.
+	//
+	Durable *bool `json:"durable,omitzero"`
 	// Present on conversations the caller received via share. Identifies the
 	// conversation initiator (the only user who can share a chat).
 	//
@@ -518,6 +556,13 @@ func (c *Conversation) GetMetadata() map[string]any {
 	return c.Metadata
 }
 
+func (c *Conversation) GetRev() *int64 {
+	if c == nil {
+		return nil
+	}
+	return c.Rev
+}
+
 func (c *Conversation) GetLastActivityAt() *int64 {
 	if c == nil {
 		return nil
@@ -553,6 +598,13 @@ func (c *Conversation) GetAccessLevel() *ConversationAccessLevel {
 	return c.AccessLevel
 }
 
+func (c *Conversation) GetRole() *ConversationRole {
+	if c == nil {
+		return nil
+	}
+	return c.Role
+}
+
 func (c *Conversation) GetProjectID() optionalnullable.OptionalNullable[string] {
 	if c == nil {
 		return nil
@@ -565,6 +617,13 @@ func (c *Conversation) GetProjectVisibility() optionalnullable.OptionalNullable[
 		return nil
 	}
 	return c.ProjectVisibility
+}
+
+func (c *Conversation) GetDurable() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.Durable
 }
 
 func (c *Conversation) GetSharedBy() *ConversationSharedBy {

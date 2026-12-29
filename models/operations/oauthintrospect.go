@@ -3,15 +3,15 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type OauthIntrospectResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
 	// Token introspection result. `{active: false}` alone when the token is unknown, expired,
-	// revoked, issued to another client, or when `client_secret` is missing (even for a live
-	// token). `username` is present only for a token that acts as a user.
+	// revoked or issued to another client. When PipesHub could not read the token the answer is
+	// a `503`, never `active: false`. `username` is present only for a token that acts as a user.
 	//
 	OAuthIntrospectResponse *components.OAuthIntrospectResponse
 }

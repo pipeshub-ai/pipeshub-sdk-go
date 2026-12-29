@@ -5,8 +5,8 @@ package components
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -269,6 +269,64 @@ func (u PointID) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("could not marshal union type PointID: all fields are null")
 }
 
+// SemanticSearchHitMetadataAuthor - Who wrote the record (an AUTHORED_BY person). Null when none is recorded; absent when it could not be read.
+type SemanticSearchHitMetadataAuthor struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// True only when this is the reader's own user.
+	IsCurrentUser bool `json:"isCurrentUser"`
+}
+
+func (s *SemanticSearchHitMetadataAuthor) GetID() string {
+	if s == nil {
+		return ""
+	}
+	return s.ID
+}
+
+func (s *SemanticSearchHitMetadataAuthor) GetName() string {
+	if s == nil {
+		return ""
+	}
+	return s.Name
+}
+
+func (s *SemanticSearchHitMetadataAuthor) GetIsCurrentUser() bool {
+	if s == nil {
+		return false
+	}
+	return s.IsCurrentUser
+}
+
+// SemanticSearchHitMetadataLastModifiedBy - Who last changed the record (a LAST_MODIFIED_BY person). Null when none is recorded; absent when it could not be read.
+type SemanticSearchHitMetadataLastModifiedBy struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// True only when this is the reader's own user.
+	IsCurrentUser bool `json:"isCurrentUser"`
+}
+
+func (s *SemanticSearchHitMetadataLastModifiedBy) GetID() string {
+	if s == nil {
+		return ""
+	}
+	return s.ID
+}
+
+func (s *SemanticSearchHitMetadataLastModifiedBy) GetName() string {
+	if s == nil {
+		return ""
+	}
+	return s.Name
+}
+
+func (s *SemanticSearchHitMetadataLastModifiedBy) GetIsCurrentUser() bool {
+	if s == nil {
+		return false
+	}
+	return s.IsCurrentUser
+}
+
 // SemanticSearchHitMetadata - Per-hit metadata after retrieval enrichment (record + vector context).
 // Listed fields are the documented contract; Qdrant or pipeline updates may add more keys over time—extend this schema when new stable fields appear.
 type SemanticSearchHitMetadata struct {
@@ -288,33 +346,46 @@ type SemanticSearchHitMetadata struct {
 	// Block type for this hit. Common values: `text`, `image`, `table_row`, `table`,
 	// `record_summary` (whole-record semantic summary chunk — no block index).
 	//
-	BlockType         optionalnullable.OptionalNullable[string]                      `json:"blockType,omitzero"`
-	BoundingBox       optionalnullable.OptionalNullable[[]SemanticSearchBoundingBox] `json:"bounding_box,omitzero"`
-	PageNum           optionalnullable.OptionalNullable[[]*int64]                    `json:"pageNum,omitzero"`
-	Extension         optionalnullable.OptionalNullable[string]                      `json:"extension,omitzero"`
-	MimeType          optionalnullable.OptionalNullable[string]                      `json:"mimeType,omitzero"`
-	BlockNum          optionalnullable.OptionalNullable[[]float64]                   `json:"blockNum,omitzero"`
-	ChunkIndex        optionalnullable.OptionalNullable[int64]                       `json:"chunkIndex,omitzero"`
-	SheetName         optionalnullable.OptionalNullable[string]                      `json:"sheetName,omitzero"`
-	SheetNum          optionalnullable.OptionalNullable[int64]                       `json:"sheetNum,omitzero"`
-	WebURL            optionalnullable.OptionalNullable[string]                      `json:"webUrl,omitzero"`
-	PreviewRenderable optionalnullable.OptionalNullable[bool]                        `json:"previewRenderable,omitzero"`
-	HideWeburl        optionalnullable.OptionalNullable[bool]                        `json:"hideWeburl,omitzero"`
-	UpdatedAt         optionalnullable.OptionalNullable[time.Time]                   `json:"updatedAt,omitzero"`
-	Categories        optionalnullable.OptionalNullable[[]string]                    `json:"categories,omitzero"`
-	Departments       optionalnullable.OptionalNullable[[]string]                    `json:"departments,omitzero"`
-	Topics            optionalnullable.OptionalNullable[[]string]                    `json:"topics,omitzero"`
-	Languages         optionalnullable.OptionalNullable[[]string]                    `json:"languages,omitzero"`
-	SubcategoryLevel1 optionalnullable.OptionalNullable[string]                      `json:"subcategoryLevel1,omitzero"`
-	SubcategoryLevel2 optionalnullable.OptionalNullable[string]                      `json:"subcategoryLevel2,omitzero"`
-	SubcategoryLevel3 optionalnullable.OptionalNullable[string]                      `json:"subcategoryLevel3,omitzero"`
-	Score             optionalnullable.OptionalNullable[float64]                     `json:"score,omitzero"`
-	ID                optionalnullable.OptionalNullable[string]                      `json:"_id,omitzero"`
-	CollectionName    optionalnullable.OptionalNullable[string]                      `json:"_collection_name,omitzero"`
-	BlockIndex        optionalnullable.OptionalNullable[int64]                       `json:"blockIndex,omitzero"`
-	BlockID           optionalnullable.OptionalNullable[string]                      `json:"blockId,omitzero"`
-	IsBlock           optionalnullable.OptionalNullable[bool]                        `json:"isBlock,omitzero"`
-	IsBlockGroup      optionalnullable.OptionalNullable[bool]                        `json:"isBlockGroup,omitzero"`
+	BlockType   optionalnullable.OptionalNullable[string]                      `json:"blockType,omitzero"`
+	BoundingBox optionalnullable.OptionalNullable[[]SemanticSearchBoundingBox] `json:"bounding_box,omitzero"`
+	PageNum     optionalnullable.OptionalNullable[[]*int64]                    `json:"pageNum,omitzero"`
+	Extension   optionalnullable.OptionalNullable[string]                      `json:"extension,omitzero"`
+	MimeType    optionalnullable.OptionalNullable[string]                      `json:"mimeType,omitzero"`
+	BlockNum    optionalnullable.OptionalNullable[[]float64]                   `json:"blockNum,omitzero"`
+	ChunkIndex  optionalnullable.OptionalNullable[int64]                       `json:"chunkIndex,omitzero"`
+	SheetName   optionalnullable.OptionalNullable[string]                      `json:"sheetName,omitzero"`
+	SheetNum    optionalnullable.OptionalNullable[int64]                       `json:"sheetNum,omitzero"`
+	// 1-based slide of a presentation.
+	SlideNumber       optionalnullable.OptionalNullable[int64]  `json:"slideNumber,omitzero"`
+	WebURL            optionalnullable.OptionalNullable[string] `json:"webUrl,omitzero"`
+	PreviewRenderable optionalnullable.OptionalNullable[bool]   `json:"previewRenderable,omitzero"`
+	// True when the record's link in its source system must not be shown or opened (for example a storage console link or a local path). The response still carries webUrl; a client that honours this flag shows no external link for the record (where PipesHub can show the record itself, the client may offer that instead). Absent or false: the link may be shown.
+	HideWeburl        optionalnullable.OptionalNullable[bool]      `json:"hideWeburl,omitzero"`
+	UpdatedAt         optionalnullable.OptionalNullable[time.Time] `json:"updatedAt,omitzero"`
+	Categories        optionalnullable.OptionalNullable[[]string]  `json:"categories,omitzero"`
+	Departments       optionalnullable.OptionalNullable[[]string]  `json:"departments,omitzero"`
+	Topics            optionalnullable.OptionalNullable[[]string]  `json:"topics,omitzero"`
+	Languages         optionalnullable.OptionalNullable[[]string]  `json:"languages,omitzero"`
+	SubcategoryLevel1 optionalnullable.OptionalNullable[string]    `json:"subcategoryLevel1,omitzero"`
+	SubcategoryLevel2 optionalnullable.OptionalNullable[string]    `json:"subcategoryLevel2,omitzero"`
+	SubcategoryLevel3 optionalnullable.OptionalNullable[string]    `json:"subcategoryLevel3,omitzero"`
+	Score             optionalnullable.OptionalNullable[float64]   `json:"score,omitzero"`
+	ID                optionalnullable.OptionalNullable[string]    `json:"_id,omitzero"`
+	CollectionName    optionalnullable.OptionalNullable[string]    `json:"_collection_name,omitzero"`
+	BlockIndex        optionalnullable.OptionalNullable[int64]     `json:"blockIndex,omitzero"`
+	BlockID           optionalnullable.OptionalNullable[string]    `json:"blockId,omitzero"`
+	// The source's own revision token (ETag, rev, change key) when the content was read. Absent when the source gives none.
+	ExternalRevisionID *string `json:"externalRevisionId,omitzero"`
+	// The block's reconciliation hash as `<alg>-<digest>` (for example `sha256-…`).
+	BlockHash *string `json:"blockHash,omitzero"`
+	// Hash of the whole item as `<alg>-<digest>`, when the source gives one.
+	RecordHash *string `json:"recordHash,omitzero"`
+	// When PipesHub read the content of this hit.
+	FetchedAt *time.Time `json:"fetchedAt,omitzero"`
+	// When that content was last synced from its source.
+	IndexedAt    *time.Time                              `json:"indexedAt,omitzero"`
+	IsBlock      optionalnullable.OptionalNullable[bool] `json:"isBlock,omitzero"`
+	IsBlockGroup optionalnullable.OptionalNullable[bool] `json:"isBlockGroup,omitzero"`
 	// Set to `true` by the indexing pipeline when this vector chunk represents a
 	// whole-record semantic summary rather than an individual block. When true,
 	// `blockIndex` is absent and `block_type` on the parent hit is `record_summary`.
@@ -324,6 +395,16 @@ type SemanticSearchHitMetadata struct {
 	KbID optionalnullable.OptionalNullable[string] `json:"kbId,omitzero"`
 	// Qdrant point identifier attached during vector lookup (shape varies by deployment).
 	PointID optionalnullable.OptionalNullable[PointID] `json:"point_id,omitzero"`
+	// When the source created the record (epoch ms). Null when the source gave no date; never the sync time. A Collections upload's is its upload time unless the file carried its own.
+	SourceCreatedAtTimestamp optionalnullable.OptionalNullable[int64] `json:"sourceCreatedAtTimestamp,omitzero"`
+	// When the source last changed the record (epoch ms). Null when the source gave no date; never the sync time.
+	SourceLastModifiedTimestamp optionalnullable.OptionalNullable[int64] `json:"sourceLastModifiedTimestamp,omitzero"`
+	// The names of the folders above the record that the searcher may open, root first. Null when none can be shown or the calling app's limit does not cover the record's app whole.
+	Location optionalnullable.OptionalNullable[[]string] `json:"location,omitzero"`
+	// Who wrote the record (an AUTHORED_BY person). Null when none is recorded; absent when it could not be read.
+	Author optionalnullable.OptionalNullable[SemanticSearchHitMetadataAuthor] `json:"author,omitzero"`
+	// Who last changed the record (a LAST_MODIFIED_BY person). Null when none is recorded; absent when it could not be read.
+	LastModifiedBy optionalnullable.OptionalNullable[SemanticSearchHitMetadataLastModifiedBy] `json:"lastModifiedBy,omitzero"`
 }
 
 func (s SemanticSearchHitMetadata) MarshalJSON() ([]byte, error) {
@@ -484,6 +565,13 @@ func (s *SemanticSearchHitMetadata) GetSheetNum() optionalnullable.OptionalNulla
 	return s.SheetNum
 }
 
+func (s *SemanticSearchHitMetadata) GetSlideNumber() optionalnullable.OptionalNullable[int64] {
+	if s == nil {
+		return nil
+	}
+	return s.SlideNumber
+}
+
 func (s *SemanticSearchHitMetadata) GetWebURL() optionalnullable.OptionalNullable[string] {
 	if s == nil {
 		return nil
@@ -596,6 +684,41 @@ func (s *SemanticSearchHitMetadata) GetBlockID() optionalnullable.OptionalNullab
 	return s.BlockID
 }
 
+func (s *SemanticSearchHitMetadata) GetExternalRevisionID() *string {
+	if s == nil {
+		return nil
+	}
+	return s.ExternalRevisionID
+}
+
+func (s *SemanticSearchHitMetadata) GetBlockHash() *string {
+	if s == nil {
+		return nil
+	}
+	return s.BlockHash
+}
+
+func (s *SemanticSearchHitMetadata) GetRecordHash() *string {
+	if s == nil {
+		return nil
+	}
+	return s.RecordHash
+}
+
+func (s *SemanticSearchHitMetadata) GetFetchedAt() *time.Time {
+	if s == nil {
+		return nil
+	}
+	return s.FetchedAt
+}
+
+func (s *SemanticSearchHitMetadata) GetIndexedAt() *time.Time {
+	if s == nil {
+		return nil
+	}
+	return s.IndexedAt
+}
+
 func (s *SemanticSearchHitMetadata) GetIsBlock() optionalnullable.OptionalNullable[bool] {
 	if s == nil {
 		return nil
@@ -629,4 +752,39 @@ func (s *SemanticSearchHitMetadata) GetPointID() optionalnullable.OptionalNullab
 		return nil
 	}
 	return s.PointID
+}
+
+func (s *SemanticSearchHitMetadata) GetSourceCreatedAtTimestamp() optionalnullable.OptionalNullable[int64] {
+	if s == nil {
+		return nil
+	}
+	return s.SourceCreatedAtTimestamp
+}
+
+func (s *SemanticSearchHitMetadata) GetSourceLastModifiedTimestamp() optionalnullable.OptionalNullable[int64] {
+	if s == nil {
+		return nil
+	}
+	return s.SourceLastModifiedTimestamp
+}
+
+func (s *SemanticSearchHitMetadata) GetLocation() optionalnullable.OptionalNullable[[]string] {
+	if s == nil {
+		return nil
+	}
+	return s.Location
+}
+
+func (s *SemanticSearchHitMetadata) GetAuthor() optionalnullable.OptionalNullable[SemanticSearchHitMetadataAuthor] {
+	if s == nil {
+		return nil
+	}
+	return s.Author
+}
+
+func (s *SemanticSearchHitMetadata) GetLastModifiedBy() optionalnullable.OptionalNullable[SemanticSearchHitMetadataLastModifiedBy] {
+	if s == nil {
+		return nil
+	}
+	return s.LastModifiedBy
 }

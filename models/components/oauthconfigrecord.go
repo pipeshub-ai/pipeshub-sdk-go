@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // OAuthConfigRecord - An OAuth configuration as `GET /oauth/{connectorType}` lists it. An admin gets the stored
@@ -12,6 +12,8 @@ import (
 // after them) are copied from the OAuth registry when the configuration is created, so a
 // configuration created under a type that is not in the registry has none of them.
 type OAuthConfigRecord struct {
+	// Present, and `true`, on the caller's own app, which only they can see, link and sign in with. Such an app never comes with `config`.
+	Personal *bool `json:"personal,omitzero"`
 	// OAuth app ID: the `oauthConfigId` to link a connector to
 	ID                *string `json:"_id,omitzero"`
 	OauthInstanceName *string `json:"oauthInstanceName,omitzero"`
@@ -71,6 +73,13 @@ func (o *OAuthConfigRecord) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (o *OAuthConfigRecord) GetPersonal() *bool {
+	if o == nil {
+		return nil
+	}
+	return o.Personal
 }
 
 func (o *OAuthConfigRecord) GetID() *string {

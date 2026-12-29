@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // SemanticSearchAiResponse - Payload returned by the AI retrieval service for a semantic search (embedded in `searchResponse`).
@@ -43,10 +43,39 @@ type SemanticSearchAiResponse struct {
 	// `DATE_FILTER_SAFETY_NET` setting is `false` never sends this field.
 	//
 	OutsideDates *SemanticSearchOutsideDates `json:"outsideDates,omitzero"`
-	// Present only when part of the search index could not be searched, so the
-	// results may miss documents: says how many parts failed, for example
-	// `1 of 3 parts of the search index could not be searched, so this search may
-	// have missed documents.`
+	// Present only when a source the caller can reach is syncing or updating permissions, or the check of what the
+	// caller may read could not be made, so results may be incomplete. Codes only; the client words them. A notice
+	// names only a connector the caller can already see, never a record, container or person.
+	//
+	AccessNotices []AccessNotices `json:"accessNotices,omitzero"`
+	// Present (`true`) only when the search store answered from a partial search.
+	// The results are valid but may be incomplete.
+	//
+	SearchDegraded *bool `json:"searchDegraded,omitzero"`
+	// Present (`true`) only when storage could not read some of the matching documents, so
+	// they are left out and `message` says the results are incomplete. With none left to show,
+	// the search answers `503` (`storage_unavailable`) instead of an empty result.
+	//
+	StorageIncomplete *bool `json:"storageIncomplete,omitzero"`
+	// Present only when records match the query by name or meaning but their content is not
+	// indexed yet (just synced, queued, or with automatic indexing off). Search reads
+	// only indexed text, so these are never in `searchResults`; they are found by their
+	// names, and the name must be close in meaning to the query (a shared word alone does not
+	// count). Best match first, up to 10, only records the caller may read, and never a
+	// record `searchResults` already cites. Each carries the reason its content is
+	// missing; pass it on, and do not read a missing passage as a missing record.
+	// Omitted when there are none, when the search has date bounds or `filters.entityFilters`,
+	// and when the lookup could not run. When no indexed content matched (which answers
+	// `404` otherwise), the response is a `200` with empty `searchResults` and this field.
+	//
+	UnindexedMatches []SemanticSearchUnindexedMatch `json:"unindexedMatches,omitzero"`
+	// Present only when part of the search could not run, so the results may miss
+	// documents: says why, for example `1 of 3 parts of the search index could not
+	// be searched, so this search may have missed documents.`, or `Some sources
+	// couldn't be read just now, so these results are incomplete.` when storage could
+	// not read some matching documents (they are left out of `searchResults` and
+	// `records`, and `message` says the same). When storage lost some and
+	// nothing is left to show, the search answers `503` instead.
 	//
 	SearchIncomplete *string `json:"searchIncomplete,omitzero"`
 }
@@ -130,6 +159,34 @@ func (s *SemanticSearchAiResponse) GetOutsideDates() *SemanticSearchOutsideDates
 		return nil
 	}
 	return s.OutsideDates
+}
+
+func (s *SemanticSearchAiResponse) GetAccessNotices() []AccessNotices {
+	if s == nil {
+		return nil
+	}
+	return s.AccessNotices
+}
+
+func (s *SemanticSearchAiResponse) GetSearchDegraded() *bool {
+	if s == nil {
+		return nil
+	}
+	return s.SearchDegraded
+}
+
+func (s *SemanticSearchAiResponse) GetStorageIncomplete() *bool {
+	if s == nil {
+		return nil
+	}
+	return s.StorageIncomplete
+}
+
+func (s *SemanticSearchAiResponse) GetUnindexedMatches() []SemanticSearchUnindexedMatch {
+	if s == nil {
+		return nil
+	}
+	return s.UnindexedMatches
 }
 
 func (s *SemanticSearchAiResponse) GetSearchIncomplete() *string {

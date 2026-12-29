@@ -7,7 +7,7 @@ type RegenerateOAuthAppSecretResponse struct {
 	Message string `json:"message"`
 	// OAuth client ID (unchanged)
 	ClientID string `json:"clientId"`
-	// New client secret (store securely; previous secret is invalidated)
+	// New client secret (store securely; previous secret is invalidated and tokens issued under it are revoked)
 	ClientSecret string `json:"clientSecret"`
 }
 

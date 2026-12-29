@@ -5,8 +5,8 @@ package operations
 import (
 	"errors"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // Config2 - OAuth app fields to change, merged over the saved ones. Keys follow
@@ -337,7 +337,7 @@ func (u *UpdateOAuthConfigRequest) GetBody() UpdateOAuthConfigRequestBody {
 // UpdateOAuthConfigResponseBody - OAuth configuration updated
 type UpdateOAuthConfigResponseBody struct {
 	Success bool `json:"success"`
-	// A saved OAuth app for a connector type. Admins also get `config` (secrets masked when HIDE_SECRET_CONFIG is on) and, in lists, the provider endpoints.
+	// A saved OAuth app for a connector type. Admins also get `config` (secrets masked unless the server sets HIDE_SECRET_CONFIG=false) and, in lists, the provider endpoints, for the organization's apps only.
 	OauthConfig components.OAuthConfig `json:"oauthConfig"`
 	Message     string                 `json:"message"`
 }

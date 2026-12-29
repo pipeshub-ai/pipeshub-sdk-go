@@ -15,8 +15,10 @@ Stable gateway-generated top-level outcomes:
   `title` so the client can link the stream to the new row before
   any tokens arrive.
 - `RUN_FINISHED` — fired once after the AI backend finishes.
-  The gateway emits `{ type, result }`; `result` carries the full
-  persisted `conversation` and a `meta` block.
+  The gateway emits `{ type, result }`; `result` carries the
+  persisted `conversation` (which rows: see the `frame` query
+  parameter) and a `meta` block.
+  Optional `result.meta.searchDegraded` (`true`) is present only when a search behind the answer was answered from a partial search.
 - `RUN_ERROR` — fired when the stream fails. Carries a `message`
   and optional `code`; the conversation row is marked FAILED
   before close.
@@ -26,6 +28,16 @@ Forwarded upstream lifecycle or child-run events may contain `runId`,
 do not.
 Clients should ignore unknown event names rather than treating them
 as errors.
+
+An agent run that can't use some of its tools for this requester
+(an action or MCP server they have not connected) still answers with
+the rest. The model sees each one as a stub that runs nothing; the
+saved answer carries, as `unavailableTools` (each marked `needed`),
+only those whose stub it called. A
+service-account agent missing its own tools is refused instead:
+`RUN_ERROR` with `code` `toolset_config_missing` or
+`mcp_server_config_missing` and
+`details: { agentId, serviceAccount: true, items: UnavailableTool[], servers }`.
 
 
 

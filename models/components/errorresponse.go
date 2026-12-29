@@ -3,20 +3,84 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
+
+type FieldError struct {
+	// Request body property, dot-separated when nested (`name`, `settings.url`)
+	Field   string  `json:"field"`
+	Message string  `json:"message"`
+	Code    *string `json:"code,omitzero"`
+}
+
+func (f FieldError) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(f, "", false)
+}
+
+func (f *FieldError) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &f, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (f *FieldError) GetField() string {
+	if f == nil {
+		return ""
+	}
+	return f.Field
+}
+
+func (f *FieldError) GetMessage() string {
+	if f == nil {
+		return ""
+	}
+	return f.Message
+}
+
+func (f *FieldError) GetCode() *string {
+	if f == nil {
+		return nil
+	}
+	return f.Code
+}
 
 type ErrorResponseError struct {
 	// Identifier for this request, echoed so a bug report can quote it.
 	// Absent when the request never reached the middleware that assigns one.
 	//
 	RequestID *string `json:"requestId,omitzero"`
-	// Machine-readable error code. For application errors it takes the form `HTTP_<VARIANT>`
+	// Machine-readable error code. For application errors it takes the form `HTTP_<VARIANT>`.
+	// Domain errors carry their own unprefixed code (for example `CONVERSATION_BUSY`).
 	// For unhandled runtime errors (e.g. database unavailable) it is `INTERNAL_ERROR`.
 	//
 	Code string `json:"code"`
 	// Human-readable description of the error
 	Message string `json:"message"`
+	// The machine code of the refusal, relayed as another PipesHub service sent it (for example
+	// the MCP hub's `mcp_manifest_stale`, `discovery_failed` or `runner_egress_invalid`) or set by
+	// this service (`owner_handover_no_admin`; an agent run's `HTTP_AGENT_HARNESS_QUOTA_EXCEEDED`
+	// names its quota: `active_runs_user`, `active_runs_org`, `admission_rate_user` or
+	// `admission_rate_org`). Present only for such a refusal; `code` still names the HTTP class.
+	//
+	ReasonCode *string `json:"reasonCode,omitzero"`
+	// The reason another service gave in words (for a failed AI-model check, the provider's or gateway's own
+	// message), already masked where it was made. Present only for a refusal, a provider failure or a timeout that carries one; capped
+	// at 300 characters.
+	//
+	Reason *string `json:"reason,omitzero"`
+	// Which request fields a client error (4xx) is about, so a form can mark the field.
+	// Present for validation failures and for conflicts tied to one field (for example a
+	// group name that is already taken); absent otherwise. At most one entry per field,
+	// in the wording of `message`.
+	//
+	FieldErrors []FieldError `json:"fieldErrors,omitzero"`
+	// Public, structured context for a domain error (for example the run that holds a
+	// conversation), or, for a 4xx relayed from another PipesHub service, the other fields of
+	// that service's refusal (for example a skill edit conflict's `currentUpdatedAt`, or a
+	// connector's `blockers`). Present in every environment, only for those; absent otherwise.
+	//
+	Details map[string]any `json:"details,omitzero"`
 	// Additional context (only present in development environments)
 	Metadata map[string]any `json:"metadata,omitzero"`
 }
@@ -51,6 +115,34 @@ func (e *ErrorResponseError) GetMessage() string {
 		return ""
 	}
 	return e.Message
+}
+
+func (e *ErrorResponseError) GetReasonCode() *string {
+	if e == nil {
+		return nil
+	}
+	return e.ReasonCode
+}
+
+func (e *ErrorResponseError) GetReason() *string {
+	if e == nil {
+		return nil
+	}
+	return e.Reason
+}
+
+func (e *ErrorResponseError) GetFieldErrors() []FieldError {
+	if e == nil {
+		return nil
+	}
+	return e.FieldErrors
+}
+
+func (e *ErrorResponseError) GetDetails() map[string]any {
+	if e == nil {
+		return nil
+	}
+	return e.Details
 }
 
 func (e *ErrorResponseError) GetMetadata() map[string]any {

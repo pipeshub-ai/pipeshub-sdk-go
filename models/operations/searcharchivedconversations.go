@@ -3,14 +3,16 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
 type SearchArchivedConversationsRequest struct {
-	// Search term to match against conversation titles and message content (max 1000 chars)
+	// Search term to match against conversation titles, and against the message content of the
+	// caller's own conversations (max 1000 chars)
+	//
 	Search string `queryParam:"style=form,explode=true,name=search"`
 	// Page number (1-indexed). The validator accepts any number, so a fraction such
 	// as `1.5` is not refused; it is truncated (`1.5` reads as page 1).
@@ -299,6 +301,29 @@ func (e *SearchArchivedConversationsAccessLevel) IsExact() bool {
 	return false
 }
 
+type ConversationListItemRole string
+
+const (
+	ConversationListItemRoleOwner        ConversationListItemRole = "owner"
+	ConversationListItemRoleCollaborator ConversationListItemRole = "collaborator"
+	ConversationListItemRoleViewer       ConversationListItemRole = "viewer"
+)
+
+func (e ConversationListItemRole) ToPointer() *ConversationListItemRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *ConversationListItemRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "owner", "collaborator", "viewer":
+			return true
+		}
+	}
+	return false
+}
+
 // SearchArchivedConversationsProjectVisibility - Only meaningful when `projectId` is set. `private` (default)
 // keeps the conversation visible to its owner only; `project`
 // exposes it to every member of the linked project. See
@@ -352,6 +377,8 @@ func (e *SearchArchivedConversationsSource) IsExact() bool {
 // `Conversation` but omits `messages` to keep list payloads small.
 // Fetch a single conversation to retrieve its messages.
 type SearchArchivedConversationsConversation struct {
+	// ADR-UI-01 D2: the conversation's run state for the caller (working, needs you, finished unseen); absent while the agent harness is off or the state could not be read
+	HarnessState *components.AgentHarnessConversationRunState `json:"harnessState,omitzero"`
 	// Agent identifier — present only when `source` is `agent`
 	AgentKey   *string                                 `json:"agentKey,omitzero"`
 	ID         *string                                 `json:"_id,omitzero"`
@@ -380,12 +407,23 @@ type SearchArchivedConversationsConversation struct {
 	UpdatedAt          *time.Time                                     `json:"updatedAt,omitzero"`
 	IsOwner            *bool                                          `json:"isOwner,omitzero"`
 	AccessLevel        *SearchArchivedConversationsAccessLevel        `json:"accessLevel,omitzero"`
+	Role               *ConversationListItemRole                      `json:"role,omitzero"`
 	// `true` when the owner pinned this conversation. Absent on
 	// conversations that are not pinned (never `false`). Set via
 	// `PATCH /conversations/{conversationId}/pin`. Only returned to the
 	// owner: lists with `source=shared` omit it.
 	//
 	IsPinned *bool `json:"isPinned,omitzero"`
+	// `true` on a temporary chat. Absent or `false` on a normal
+	// conversation. Temporary chats do not appear in list, search,
+	// archive or project endpoints.
+	//
+	IsTemporary *bool `json:"isTemporary,omitzero"`
+	// Expiry threshold for a temporary chat. After this time a sweeper
+	// attempts hard-deletion (and may retry on a later pass if cleanup
+	// fails). Absent on a normal conversation.
+	//
+	ExpiresAt *time.Time `json:"expiresAt,omitzero"`
 	// The project this conversation is linked to, if any. Set via
 	// `PUT /conversations/{conversationId}/project` or at creation
 	// time; absent on conversations that were never linked.
@@ -416,6 +454,13 @@ func (s *SearchArchivedConversationsConversation) UnmarshalJSON(data []byte) err
 		return err
 	}
 	return nil
+}
+
+func (s *SearchArchivedConversationsConversation) GetHarnessState() *components.AgentHarnessConversationRunState {
+	if s == nil {
+		return nil
+	}
+	return s.HarnessState
 }
 
 func (s *SearchArchivedConversationsConversation) GetAgentKey() *string {
@@ -579,11 +624,32 @@ func (s *SearchArchivedConversationsConversation) GetAccessLevel() *SearchArchiv
 	return s.AccessLevel
 }
 
+func (s *SearchArchivedConversationsConversation) GetRole() *ConversationListItemRole {
+	if s == nil {
+		return nil
+	}
+	return s.Role
+}
+
 func (s *SearchArchivedConversationsConversation) GetIsPinned() *bool {
 	if s == nil {
 		return nil
 	}
 	return s.IsPinned
+}
+
+func (s *SearchArchivedConversationsConversation) GetIsTemporary() *bool {
+	if s == nil {
+		return nil
+	}
+	return s.IsTemporary
+}
+
+func (s *SearchArchivedConversationsConversation) GetExpiresAt() *time.Time {
+	if s == nil {
+		return nil
+	}
+	return s.ExpiresAt
 }
 
 func (s *SearchArchivedConversationsConversation) GetProjectID() optionalnullable.OptionalNullable[string] {

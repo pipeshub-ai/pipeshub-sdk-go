@@ -5,9 +5,9 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 )
 
 type UploadRecordsFile struct {

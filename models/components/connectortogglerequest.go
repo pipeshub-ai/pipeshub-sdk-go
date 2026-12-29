@@ -5,10 +5,10 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
-// ConnectorToggleRequestType - 'sync' flips data synchronization; 'agent' flips use by agents
+// ConnectorToggleRequestType - 'sync' is data synchronization; 'agent' is use by agents
 type ConnectorToggleRequestType string
 
 const (
@@ -36,10 +36,18 @@ func (e *ConnectorToggleRequestType) UnmarshalJSON(data []byte) error {
 }
 
 type ConnectorToggleRequest struct {
-	// 'sync' flips data synchronization; 'agent' flips use by agents
+	// 'sync' is data synchronization; 'agent' is use by agents
 	Type ConnectorToggleRequestType `json:"type"`
+	// The state wanted. Omitted, the current state is flipped.
+	Enabled *bool `json:"enabled,omitzero"`
 	// When turning sync on, start from scratch
 	FullSync *bool `default:"false" json:"fullSync"`
+	// Turning sync off only so a configuration change can be saved. This off's own marker hides nothing
+	// for 30 minutes, whatever `recordsWhenOff` says; after that, a connector still off is treated as
+	// turned off, and `recordsWhenOff` applies. It does not override another reason to hide: with `hide`,
+	// a connector an admin turned off, or whose sign-in was rejected more than a day ago, stays hidden.
+	//
+	ForConfigSave *bool `default:"false" json:"forConfigSave"`
 	// Local FS only
 	DeviceID *string `json:"deviceId,omitzero"`
 	// Local FS only
@@ -64,11 +72,25 @@ func (c *ConnectorToggleRequest) GetType() ConnectorToggleRequestType {
 	return c.Type
 }
 
+func (c *ConnectorToggleRequest) GetEnabled() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.Enabled
+}
+
 func (c *ConnectorToggleRequest) GetFullSync() *bool {
 	if c == nil {
 		return nil
 	}
 	return c.FullSync
+}
+
+func (c *ConnectorToggleRequest) GetForConfigSave() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.ForConfigSave
 }
 
 func (c *ConnectorToggleRequest) GetDeviceID() *string {

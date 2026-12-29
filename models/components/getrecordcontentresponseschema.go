@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // Mode - Budgeted reads only. Which kind of read this was.
@@ -263,10 +263,32 @@ func (t *Thread) GetRecordCount() *int64 {
 // by a paragraph that starts `Not indexed:` and names the status, e.g.
 // `(status: AUTO_INDEX_OFF)`. It is not the record's text.
 //
-// `content` is the literal `No record found` when the caller may read
-// an indexed record but its stored content could not be loaded. An id
-// that does not exist, a record in the trash, and a record the caller
-// may not read all answer `403` instead.
+// Before answering that way, the service asks indexing to parse the record
+// and waits for it (55 seconds unless an admin changed the wait). When the
+// parse finishes in time the record's content is returned as for an indexed
+// record. When it does not, the description is returned with `preparing: true`
+// and the paragraph starts `Content being prepared:`; the content is pending. A
+// later read joins the parse already asked for (for up to 15 minutes, after which
+// it may ask again) and returns the content once it is stored (a large file or a
+// busy queue can take several minutes). A record that cannot be parsed (for example a
+// password-protected file) gets the `Not indexed:` paragraph.
+//
+// For a whole-record or budgeted read, `content` is the literal
+// `No record found` when the caller may read an indexed record but it
+// has no stored content to return (the graph or the blob store finds
+// none, or the blob store says the mapped document no longer exists).
+// That is a `200`, not an error status. When the store fails while
+// loading the content of such a read (a read error, not an empty
+// answer), the read answers `503`
+// with `Retry-After` instead. A thread read
+// (`mode=thread`) answers neither way: every record of the thread
+// whose content cannot be loaded, the requested record as well as a
+// reply, is left out and its id is listed in `unreadableRecordIds` of
+// a `200`, so check that list before reading the thread as complete.
+// An id that does not exist, a record in the trash, and a record the
+// caller may not read all answer `404`. A whole-record read of a
+// record the caller reaches only through a publication for answers
+// answers `403` with the code `publication_answer_only`.
 //
 // An unbudgeted read returns at most 140,000 characters of `content`. A
 // longer record is cut there, the content ends with a marker line, and
@@ -294,6 +316,8 @@ type GetRecordContentResponseSchema struct {
 	ShownBlocks [][]int64 `json:"shownBlocks,omitzero"`
 	// Budgeted reads only. True when nothing of the record (or thread) is left to read after this one. A block larger than the largest `maxChars` (140000) is returned cut and given up; when nothing follows it, `complete` is true and `truncatedBy` is `clipped`.
 	Complete *bool `json:"complete,omitzero"`
+	// Present, and true, only when the record is not indexed and its content was still being prepared when the wait ended (55 seconds unless an admin changed it). `content` then holds the record's details and a note, `complete` is true for that note. The content is pending: a later read joins the parse already asked for (for up to 15 minutes, after which it may ask again) and returns the content once it is stored, which for a large file or a busy queue can take several minutes.
+	Preparing *bool `json:"preparing,omitzero"`
 	// Budgeted reads. Why the read stopped short: `chars`, `selection`, or `clipped` (a block larger than `maxChars` was cut; it takes precedence over the others). Null when the read lost nothing. `clipped` can come with `complete: true`: a block given up at the largest `maxChars` with nothing after it.
 	TruncatedBy optionalnullable.OptionalNullable[string] `json:"truncatedBy,omitzero"`
 	// Budgeted record reads only. A block larger than the largest `maxChars` (140000) that this read cut and gave up: no read can return the rest of it. Set in the read that gave it up, even when more of the record follows.
@@ -408,6 +432,13 @@ func (g *GetRecordContentResponseSchema) GetComplete() *bool {
 		return nil
 	}
 	return g.Complete
+}
+
+func (g *GetRecordContentResponseSchema) GetPreparing() *bool {
+	if g == nil {
+		return nil
+	}
+	return g.Preparing
 }
 
 func (g *GetRecordContentResponseSchema) GetTruncatedBy() optionalnullable.OptionalNullable[string] {

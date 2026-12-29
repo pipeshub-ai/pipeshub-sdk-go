@@ -1,0 +1,9 @@
+# UpdatePersonalAccessTokenKnowledgeLimitRequest
+
+
+## Fields
+
+| Field                                                                                                  | Type                                                                                                   | Required                                                                                               | Description                                                                                            |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `TokenID`                                                                                              | `string`                                                                                               | :heavy_check_mark:                                                                                     | Personal access token ID                                                                               |
+| `Body`                                                                                                 | [components.UpdatePatKnowledgeLimitRequest](../../models/components/updatepatknowledgelimitrequest.md) | :heavy_check_mark:                                                                                     | The token's new knowledge limit, or null for everything you can see                                    |

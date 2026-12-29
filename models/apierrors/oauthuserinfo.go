@@ -5,8 +5,8 @@ package apierrors
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type OauthUserInfoInternalServerErrorType string
@@ -138,8 +138,7 @@ func (u OauthUserInfoInternalServerError) MarshalJSON() ([]byte, error) {
 func (u OauthUserInfoInternalServerError) Error() string {
 	switch u.Type {
 	case OauthUserInfoInternalServerErrorTypeOAuthBearerTokenError:
-		data, _ := json.Marshal(u.OAuthBearerTokenError)
-		return string(data)
+		return u.OAuthBearerTokenError.ErrorDescription
 	case OauthUserInfoInternalServerErrorTypeErrorResponse:
 		data, _ := json.Marshal(u.ErrorResponse)
 		return string(data)

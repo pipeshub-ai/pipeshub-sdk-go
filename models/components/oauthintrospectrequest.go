@@ -41,11 +41,11 @@ type OAuthIntrospectRequest struct {
 	Token string `form:"name=token" json:"token"`
 	// Hint about token type
 	TokenTypeHint *OAuthIntrospectRequestTokenTypeHint `form:"name=token_type_hint" json:"token_type_hint,omitzero"`
-	// Client ID
-	ClientID string `form:"name=client_id" json:"client_id"`
-	// Client secret. Not checked by the validator, but client authentication cannot succeed
-	// without it: when it is missing the route answers `{active: false}` even for a live token, for public and confidential clients
-	// alike. A wrong secret is `401 invalid_client`.
+	// Client ID. Required here or in the `Authorization: Basic` header (missing in both - `401 invalid_client`).
+	//
+	ClientID *string `form:"name=client_id" json:"client_id,omitzero"`
+	// Client secret, here or in the `Authorization: Basic` header. Required for a confidential client
+	// (missing or wrong - `401 invalid_client`); a public client sends only `client_id`.
 	//
 	ClientSecret *string `form:"name=client_secret" json:"client_secret,omitzero"`
 }
@@ -64,9 +64,9 @@ func (o *OAuthIntrospectRequest) GetTokenTypeHint() *OAuthIntrospectRequestToken
 	return o.TokenTypeHint
 }
 
-func (o *OAuthIntrospectRequest) GetClientID() string {
+func (o *OAuthIntrospectRequest) GetClientID() *string {
 	if o == nil {
-		return ""
+		return nil
 	}
 	return o.ClientID
 }

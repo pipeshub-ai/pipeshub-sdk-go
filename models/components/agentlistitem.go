@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // AgentListItemWebSearch - Web-search provider attachment for this agent, or `null` when none is attached.
@@ -80,6 +80,8 @@ type AgentListItem struct {
 	Rev *string `json:"_rev,omitzero"`
 	// Unix epoch timestamp in milliseconds when the agent was created.
 	CreatedAtTimestamp int64 `json:"createdAtTimestamp"`
+	// ID of the organization the agent belongs to.
+	OrgID *string `json:"orgId,omitzero"`
 	// MongoDB user ID of the agent creator
 	CreatedBy string `json:"createdBy"`
 	// Short human-readable description of the agent.
@@ -206,6 +208,13 @@ func (a *AgentListItem) GetCreatedAtTimestamp() int64 {
 		return 0
 	}
 	return a.CreatedAtTimestamp
+}
+
+func (a *AgentListItem) GetOrgID() *string {
+	if a == nil {
+		return nil
+	}
+	return a.OrgID
 }
 
 func (a *AgentListItem) GetCreatedBy() string {

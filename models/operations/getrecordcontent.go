@@ -5,8 +5,8 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // Extract - With `query`, in record mode and without `startBlock`: return only the passages that answer `query`, as the model assigned to the `reader` role (else the default model) copies them out, instead of the record's text. The model is told to copy word for word, and `extract.unverifiedLines` counts the lines it did not. The response's `order` is `extract`, and its `extract` object names the model and the tokens it used. When the model cannot be reached, the usual read is returned with `extract.error` set.
@@ -36,7 +36,7 @@ func (e *Extract) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// Mode - `record` (default) reads this record. `thread` reads every record of the Slack thread this message belongs to, oldest first. A Slack record in no single thread reads as itself, then the threads its messages started (at most 10). A record that is not from Slack answers `422`.
+// Mode - `record` (default) reads this record. `thread` reads every record of the Slack or email thread this record belongs to, oldest first. A Slack record in no single thread reads as itself, then the threads its messages started (at most 10). A record that is neither from Slack nor an email, and an email in a thread of more than 500, answer `422`.
 type Mode string
 
 const (
@@ -74,7 +74,7 @@ type GetRecordContentRequest struct {
 	StartBlock *int64 `queryParam:"style=form,explode=true,name=startBlock"`
 	// What you are looking for in the record. When the record does not fit in `maxChars`, the blocks most relevant to it are shown first and the skipped ranges are marked.
 	Query *string `queryParam:"style=form,explode=true,name=query"`
-	// `record` (default) reads this record. `thread` reads every record of the Slack thread this message belongs to, oldest first. A Slack record in no single thread reads as itself, then the threads its messages started (at most 10). A record that is not from Slack answers `422`.
+	// `record` (default) reads this record. `thread` reads every record of the Slack or email thread this record belongs to, oldest first. A Slack record in no single thread reads as itself, then the threads its messages started (at most 10). A record that is neither from Slack nor an email, and an email in a thread of more than 500, answer `422`.
 	Mode *Mode `queryParam:"style=form,explode=true,name=mode"`
 	// Thread mode: start at this record of the thread, the `nextStartRecord` of a previous read. Pass the read's `nextStartBlock` with it.
 	StartRecord *int64 `queryParam:"style=form,explode=true,name=startRecord"`
@@ -134,10 +134,15 @@ type GetRecordContentResponse struct {
 	// Successful operation. When the record exists but its content is
 	// not indexed yet, `content` describes the record (name, link,
 	// dates) and ends with a `Not indexed:` paragraph naming its
-	// indexing status. When the record is indexed but its stored
-	// content could not be loaded, `content` is the literal
-	// `No record found`. Neither is an error status. An id that does
-	// not exist, or a record the caller may not read, answers `403`.
+	// indexing status. When a whole-record or budgeted read finds an
+	// indexed record with no stored content to return, `content` is the
+	// literal `No record found`. Neither is an error status. When the
+	// store fails while loading the content of such a read, the read
+	// answers `503` with `Retry-After`. A thread read (`mode=thread`) instead leaves out
+	// each record whose content cannot be loaded, the requested record
+	// as well as a reply, and lists its id in `unreadableRecordIds`,
+	// still with a `200`. An id that does not exist, a record in the
+	// trash, or a record the caller may not read answers `404`.
 	//
 	GetRecordContentResponseSchema *components.GetRecordContentResponseSchema
 }

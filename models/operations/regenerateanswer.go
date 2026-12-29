@@ -3,13 +3,19 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 )
 
 type RegenerateAnswerRequest struct {
-	ConversationID string `pathParam:"style=simple,explode=false,name=conversationId"`
+	// Names this turn so a client can send it again without a second run:
+	// a turn the durable agent harness admitted under the same key streams
+	// that run again. Without it, the body's `runId` names the turn.
+	// 1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.
+	//
+	IdempotencyKey *string `header:"style=simple,explode=false,name=Idempotency-Key"`
+	ConversationID string  `pathParam:"style=simple,explode=false,name=conversationId"`
 	// ID of the message to regenerate response for
 	MessageID string `pathParam:"style=simple,explode=false,name=messageId"`
 	// Request payload
@@ -25,6 +31,13 @@ func (r *RegenerateAnswerRequest) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (r *RegenerateAnswerRequest) GetIdempotencyKey() *string {
+	if r == nil {
+		return nil
+	}
+	return r.IdempotencyKey
 }
 
 func (r *RegenerateAnswerRequest) GetConversationID() string {
@@ -60,6 +73,7 @@ type RegenerateAnswerResponse struct {
 	// `{ type, message, code? }` on failure. Forwarded lifecycle and
 	// child-run events may contain `runId`, `threadId`, and
 	// `parentRunId`. Clients should ignore unknown event names.
+	// Optional `result.meta.searchDegraded` (`true`) is present only when a search behind the answer was answered from a partial search.
 	//
 	// Refusals after validation are not HTTP errors. A missing, deleted
 	// or inaccessible conversation, a conversation with no messages, a

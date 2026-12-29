@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -254,6 +254,29 @@ func (e *ConversationListItemAccessLevel) IsExact() bool {
 	return false
 }
 
+type ConversationListItemRole string
+
+const (
+	ConversationListItemRoleOwner        ConversationListItemRole = "owner"
+	ConversationListItemRoleCollaborator ConversationListItemRole = "collaborator"
+	ConversationListItemRoleViewer       ConversationListItemRole = "viewer"
+)
+
+func (e ConversationListItemRole) ToPointer() *ConversationListItemRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *ConversationListItemRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "owner", "collaborator", "viewer":
+			return true
+		}
+	}
+	return false
+}
+
 // ConversationListItemProjectVisibility - Only meaningful when `projectId` is set. `private` (default)
 // keeps the conversation visible to its owner only; `project`
 // exposes it to every member of the linked project. See
@@ -284,6 +307,8 @@ func (e *ConversationListItemProjectVisibility) IsExact() bool {
 // `Conversation` but omits `messages` to keep list payloads small.
 // Fetch a single conversation to retrieve its messages.
 type ConversationListItem struct {
+	// ADR-UI-01 D2: the conversation's run state for the caller (working, needs you, finished unseen); absent while the agent harness is off or the state could not be read
+	HarnessState *AgentHarnessConversationRunState `json:"harnessState,omitzero"`
 	// Only on agent conversations (returned by `GET /conversations?source=shared`). Open
 	// them with `GET /agents/{agentKey}/conversations/{conversationId}`.
 	//
@@ -314,12 +339,23 @@ type ConversationListItem struct {
 	UpdatedAt          *time.Time                                `json:"updatedAt,omitzero"`
 	IsOwner            *bool                                     `json:"isOwner,omitzero"`
 	AccessLevel        *ConversationListItemAccessLevel          `json:"accessLevel,omitzero"`
+	Role               *ConversationListItemRole                 `json:"role,omitzero"`
 	// `true` when the owner pinned this conversation. Absent on
 	// conversations that are not pinned (never `false`). Set via
 	// `PATCH /conversations/{conversationId}/pin`. Only returned to the
 	// owner: lists with `source=shared` omit it.
 	//
 	IsPinned *bool `json:"isPinned,omitzero"`
+	// `true` on a temporary chat. Absent or `false` on a normal
+	// conversation. Temporary chats do not appear in list, search,
+	// archive or project endpoints.
+	//
+	IsTemporary *bool `json:"isTemporary,omitzero"`
+	// Expiry threshold for a temporary chat. After this time a sweeper
+	// attempts hard-deletion (and may retry on a later pass if cleanup
+	// fails). Absent on a normal conversation.
+	//
+	ExpiresAt *time.Time `json:"expiresAt,omitzero"`
 	// The project this conversation is linked to, if any. Set via
 	// `PUT /conversations/{conversationId}/project` or at creation
 	// time; absent on conversations that were never linked.
@@ -346,6 +382,13 @@ func (c *ConversationListItem) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (c *ConversationListItem) GetHarnessState() *AgentHarnessConversationRunState {
+	if c == nil {
+		return nil
+	}
+	return c.HarnessState
 }
 
 func (c *ConversationListItem) GetAgentKey() *string {
@@ -509,11 +552,32 @@ func (c *ConversationListItem) GetAccessLevel() *ConversationListItemAccessLevel
 	return c.AccessLevel
 }
 
+func (c *ConversationListItem) GetRole() *ConversationListItemRole {
+	if c == nil {
+		return nil
+	}
+	return c.Role
+}
+
 func (c *ConversationListItem) GetIsPinned() *bool {
 	if c == nil {
 		return nil
 	}
 	return c.IsPinned
+}
+
+func (c *ConversationListItem) GetIsTemporary() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.IsTemporary
+}
+
+func (c *ConversationListItem) GetExpiresAt() *time.Time {
+	if c == nil {
+		return nil
+	}
+	return c.ExpiresAt
 }
 
 func (c *ConversationListItem) GetProjectID() optionalnullable.OptionalNullable[string] {

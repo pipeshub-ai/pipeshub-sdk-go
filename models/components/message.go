@@ -5,8 +5,10 @@ package components
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"fmt"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 	"time"
 )
 
@@ -37,6 +39,39 @@ func (e *MessageMessageType) IsExact() bool {
 	if e != nil {
 		switch *e {
 		case "user_query", "bot_response", "error", "feedback", "system", "tool_call":
+			return true
+		}
+	}
+	return false
+}
+
+// MessageTruncatedBy - Set on an answer whose run was cut short (BUDGETEND) and answered from what it had gathered:
+// the spending limit (`budget`), the turn limit (`turns`) or the working time (`time`) ran out,
+// its steps repeated without progress (`stall`), a model provider stayed unavailable
+// (`provider`), the coding engine ended on an error of its own (`engine_error`), or a model
+// request was blocked because it looked like it carried a secret (`secret_blocked`). The web
+// app and the Slack bot show a notice with the answer.
+type MessageTruncatedBy string
+
+const (
+	MessageTruncatedByBudget        MessageTruncatedBy = "budget"
+	MessageTruncatedByTurns         MessageTruncatedBy = "turns"
+	MessageTruncatedByTime          MessageTruncatedBy = "time"
+	MessageTruncatedByStall         MessageTruncatedBy = "stall"
+	MessageTruncatedByProvider      MessageTruncatedBy = "provider"
+	MessageTruncatedByEngineError   MessageTruncatedBy = "engine_error"
+	MessageTruncatedBySecretBlocked MessageTruncatedBy = "secret_blocked"
+)
+
+func (e MessageTruncatedBy) ToPointer() *MessageTruncatedBy {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *MessageTruncatedBy) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "budget", "turns", "time", "stall", "provider", "engine_error", "secret_blocked":
 			return true
 		}
 	}
@@ -207,6 +242,30 @@ func (u MessageCitation) MarshalJSON() ([]byte, error) {
 		return json.RawMessage(u.UnknownRaw), nil
 	}
 	return nil, errors.New("could not marshal union type MessageCitation: all fields are null")
+}
+
+// AnswerMatchType - Present only on an answer produced by an extension instead of the model. It is not a search answer, so clients should not show confidence or sources for it.
+type AnswerMatchType string
+
+const (
+	AnswerMatchTypeCapabilityCard AnswerMatchType = "Capability Card"
+)
+
+func (e AnswerMatchType) ToPointer() *AnswerMatchType {
+	return &e
+}
+func (e *AnswerMatchType) UnmarshalJSON(data []byte) error {
+	var v string
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	switch v {
+	case "Capability Card":
+		*e = AnswerMatchType(v)
+		return nil
+	default:
+		return fmt.Errorf("invalid value for AnswerMatchType: %v", v)
+	}
 }
 
 type MessageMetadata struct {
@@ -461,6 +520,51 @@ type Message struct {
 	// - `tool_call` - Tool invocation turn; details are on `tools`
 	//
 	MessageType *MessageMessageType `json:"messageType,omitzero"`
+	// Who sent the turn, when it was not the conversation's owner: a
+	// collaborator's question, and the answer their run wrote. Absent on
+	// the owner's turns. The owner reads such an answer's citations and
+	// artifacts as checked against their own access.
+	//
+	SenderID *string `json:"senderId,omitzero"`
+	// On a question: the caller's own user id, when they asked it. Absent on
+	// another person's question.
+	//
+	AuthorUserID *string `json:"authorUserId,omitzero"`
+	// On an answer, error or tool turn: the caller's own user id, when they
+	// asked for it. Absent on a turn another person asked for.
+	//
+	RequestedBy *string `json:"requestedBy,omitzero"`
+	// The `_id` of the question this turn answers.
+	InReplyTo *string `json:"inReplyTo,omitzero"`
+	// Opaque version of an answer's or error's stored text. It changes when
+	// the text does; compare it for equality only.
+	//
+	LabelVer *string `json:"labelVer,omitzero"`
+	// Set on a conversation continued privately: this message stands for
+	// another participant's turn, whose content was not copied.
+	//
+	ForeignTurn *bool `json:"foreignTurn,omitzero"`
+	// Set on a message a fork copied from another conversation (either
+	// fork route). Its saved steps (`parts`) are kept, but it names none
+	// of the original's runs: their timeline, follow-ups and activity are
+	// read only through the conversation they ran in.
+	//
+	Copied *bool `json:"copied,omitzero"`
+	// The run that wrote this answer (UX5), so the activity panel finds
+	// the run after a reload; on a question, the run that answers it, so
+	// its asker can still stop it after a reload. Always a run of this
+	// conversation; absent on copied messages and, in a shared chat, on
+	// another person's messages.
+	//
+	RunID *string `json:"runId,omitzero"`
+	// Set on an answer whose run was cut short (BUDGETEND) and answered from what it had gathered:
+	// the spending limit (`budget`), the turn limit (`turns`) or the working time (`time`) ran out,
+	// its steps repeated without progress (`stall`), a model provider stayed unavailable
+	// (`provider`), the coding engine ended on an error of its own (`engine_error`), or a model
+	// request was blocked because it looked like it carried a secret (`secret_blocked`). The web
+	// app and the Slack bot show a notice with the answer.
+	//
+	TruncatedBy *MessageTruncatedBy `json:"truncatedBy,omitzero"`
 	// The message text content
 	Content *string `json:"content,omitzero"`
 	// Format of the content for rendering
@@ -476,6 +580,27 @@ type Message struct {
 	// This field is now optional and nullable; it was previously always present and non-nullable. Treat a missing or `null` value as "no confidence reported" and guard before using it. Change effective in SDK v1.3.0 (v1.2.0 and earlier always populated it).
 	//
 	Confidence optionalnullable.OptionalNullable[string] `json:"confidence,omitzero"`
+	// Present only on an `error` message: the machine code of why the answer failed. When the AI service refused with a code (an upper-case code such as `AI_MODE_AGENTS_OFF` or `AI_MODE_PLACEMENT_REFUSED`), the same request gets the same refusal, so clients should not offer to try again; `content` says what to do instead.
+	//
+	// A model call that failed has a lower-case code, among them:
+	// - `model_timeout` / `model_timeout_cpu`: the model did not start answering in time.
+	// - `answer_cut_off` / `answer_cut_off_cpu`: the model stopped mid-answer. `content` is the part it had written, not an error sentence; show it as cut off, never as a complete answer. The conversation's `failReason` holds a fixed sentence, never this text.
+	// - `model_busy` / `model_busy_cpu`: every slot of the local model stayed busy past the call's time limit.
+	// - `model_unreachable`: the connection to the model's server never opened.
+	// The `_cpu` forms are the same failures in the Private CPU mode, which is meant for evaluation; their wording points at a GPU deployment. Trying again can help with any of these.
+	//
+	ErrorCode *string `json:"errorCode,omitzero"`
+	// Present only on an answer produced by an extension instead of the model. It is not a search answer, so clients should not show confidence or sources for it.
+	//
+	AnswerMatchType *AnswerMatchType `json:"answerMatchType,omitzero"`
+	// Present only on a `bot_response` that used a record since deleted (it cited or read it): the answer
+	// was removed whole. Its `content`, text parts, reasoning, follow-up questions and references are
+	// empty, and any citation left names only the deleted record. The question it answered is unchanged;
+	// ask it again to answer from the sources there are now. Where the answer is also withheld from the
+	// reader, it comes with `answerHidden` (reason `deleted`) and `content` is that notice.
+	//
+	//lint:ignore U1000 accessed via reflection for JSON marshaling
+	sourceRemoved *bool `const:"true" json:"sourceRemoved,omitzero"`
 	// Suggested follow-up questions
 	FollowUpQuestions []FollowUpQuestion `json:"followUpQuestions,omitzero"`
 	// User feedback on this message
@@ -483,9 +608,18 @@ type Message struct {
 	Metadata *MessageMetadata  `json:"metadata,omitzero"`
 	// AI model configuration recorded against a conversation or message.
 	ModelInfo *ConversationModelInfo `json:"modelInfo,omitzero"`
-	// Rich filter state selected by the user, used for display and persistence only.
+	// Rich filter state selected by the user, for display and persistence. Of a request only
+	// `narrowed` reaches a search, beside `noSources`.
 	// This mirrors the active selection shown in the UI and is distinct from the
 	// machine-readable `filters` field used for retrieval scoping.
+	// On a saved user message it is what the request sent as `appliedFilters`, with its `recordIds` among `records`. When the
+	// request sent none, it holds the ids the turn was narrowed to in `filters`, without
+	// names, and it is absent when the request sent no `filters` either (in an agent chat:
+	// the agent's own knowledge). A list the request left out stays absent (in an agent
+	// chat: the agent's own sources of that kind, unless the scope selects record groups,
+	// folders or records: then a left-out `apps` or `kb` is none of that kind, and the
+	// lists sent are kept); an empty list stays empty (none of that kind). Its nodes may hold only `id`; such a node is accepted back on a later
+	// request.
 	//
 	AppliedFilters *AppliedFilters `json:"appliedFilters,omitzero"`
 	// Reference identifiers extracted from tool responses, used to scope
@@ -501,9 +635,38 @@ type Message struct {
 	// Persisted chain-of-thought for this turn.
 	Reasoning []MessageReasoningTurn `json:"reasoning,omitzero"`
 	// Ordered agent-activity transcript for this turn.
-	Parts     []MessagePart `json:"parts,omitzero"`
-	CreatedAt *time.Time    `json:"createdAt,omitzero"`
-	UpdatedAt *time.Time    `json:"updatedAt,omitzero"`
+	Parts []MessagePart `json:"parts,omitzero"`
+	// Present on an assistant message whose answer is withheld from the reader,
+	// and on the `tool_call` rows of that answer's turn.
+	// An answer is shown only while its reader can read every record it used
+	// (citations, attachments, reference data, applied filters). If any one is
+	// out of reach, the whole answer is replaced: `content` carries a short
+	// notice, and citations, attachments, reference data, follow-up questions,
+	// reasoning, tools and parts are empty. The user's own question is kept.
+	// Ask the question again to get an answer built from what the reader can
+	// read now.
+	//
+	// A token limited to some knowledge is held closer: an answer it did not
+	// ask for with that same limit is judged by every record its run read,
+	// cited or not, and one that names no source is withheld.
+	//
+	AnswerHidden *HiddenAnswer `json:"answerHidden,omitzero"`
+	// On another person's answer: true when its reasoning, tool steps or
+	// tool results were left out of this view. Only its asker sees them.
+	// Absent when there were none, and on the asker's own answers.
+	//
+	ActivityWithheld *bool `json:"activityWithheld,omitzero"`
+	// Tools the agent has that the requester could not use on this turn
+	// (not set up, not signed in, or removed) and the answer needed: its
+	// run called their stubs. Absent when there were none.
+	//
+	UnavailableTools []UnavailableTool `json:"unavailableTools,omitzero"`
+	CreatedAt        *time.Time        `json:"createdAt,omitzero"`
+	UpdatedAt        *time.Time        `json:"updatedAt,omitzero"`
+	// How the run that wrote this answer ended. Set on an answer from a durable run; absent on
+	// older answers.
+	//
+	RunOutcome *RunOutcome `json:"runOutcome,omitzero"`
 }
 
 func (m Message) MarshalJSON() ([]byte, error) {
@@ -529,6 +692,69 @@ func (m *Message) GetMessageType() *MessageMessageType {
 		return nil
 	}
 	return m.MessageType
+}
+
+func (m *Message) GetSenderID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.SenderID
+}
+
+func (m *Message) GetAuthorUserID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.AuthorUserID
+}
+
+func (m *Message) GetRequestedBy() *string {
+	if m == nil {
+		return nil
+	}
+	return m.RequestedBy
+}
+
+func (m *Message) GetInReplyTo() *string {
+	if m == nil {
+		return nil
+	}
+	return m.InReplyTo
+}
+
+func (m *Message) GetLabelVer() *string {
+	if m == nil {
+		return nil
+	}
+	return m.LabelVer
+}
+
+func (m *Message) GetForeignTurn() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.ForeignTurn
+}
+
+func (m *Message) GetCopied() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.Copied
+}
+
+func (m *Message) GetRunID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.RunID
+}
+
+func (m *Message) GetTruncatedBy() *MessageTruncatedBy {
+	if m == nil {
+		return nil
+	}
+	return m.TruncatedBy
 }
 
 func (m *Message) GetContent() *string {
@@ -557,6 +783,24 @@ func (m *Message) GetConfidence() optionalnullable.OptionalNullable[string] {
 		return nil
 	}
 	return m.Confidence
+}
+
+func (m *Message) GetErrorCode() *string {
+	if m == nil {
+		return nil
+	}
+	return m.ErrorCode
+}
+
+func (m *Message) GetAnswerMatchType() *AnswerMatchType {
+	if m == nil {
+		return nil
+	}
+	return m.AnswerMatchType
+}
+
+func (m *Message) GetSourceRemoved() *bool {
+	return types.Pointer(true)
 }
 
 func (m *Message) GetFollowUpQuestions() []FollowUpQuestion {
@@ -629,6 +873,27 @@ func (m *Message) GetParts() []MessagePart {
 	return m.Parts
 }
 
+func (m *Message) GetAnswerHidden() *HiddenAnswer {
+	if m == nil {
+		return nil
+	}
+	return m.AnswerHidden
+}
+
+func (m *Message) GetActivityWithheld() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.ActivityWithheld
+}
+
+func (m *Message) GetUnavailableTools() []UnavailableTool {
+	if m == nil {
+		return nil
+	}
+	return m.UnavailableTools
+}
+
 func (m *Message) GetCreatedAt() *time.Time {
 	if m == nil {
 		return nil
@@ -641,4 +906,11 @@ func (m *Message) GetUpdatedAt() *time.Time {
 		return nil
 	}
 	return m.UpdatedAt
+}
+
+func (m *Message) GetRunOutcome() *RunOutcome {
+	if m == nil {
+		return nil
+	}
+	return m.RunOutcome
 }

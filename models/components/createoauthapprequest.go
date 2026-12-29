@@ -5,7 +5,7 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type CreateOAuthAppRequestAllowedGrantType string
@@ -66,13 +66,14 @@ type CreateOAuthAppRequest struct {
 	// Allowed redirect URIs (max 10). Required when an effective grant list includes `authorization_code`
 	// (including the default when `allowedGrantTypes` is omitted).
 	// Each URI must parse as a URL (`VALIDATION_ERROR` otherwise), and the service then refuses with
-	// `400 OAUTH_INVALID_REDIRECT_URI` any URI that is not `https:` and whose host is not `localhost` or
-	// `127.0.0.1` (any scheme is let through on those two hosts), or that carries a fragment.
+	// `400 OAUTH_INVALID_REDIRECT_URI` any URI that is not `https:` and whose host is not `localhost`,
+	// `127.0.0.1` or `[::1]`, or that carries a fragment (a lone `#` too), a user name or password, a `*`,
+	// whitespace, or `https:` without its `//`. On those loopback hosts `http:` and an app's own
+	// scheme are accepted, but never `javascript:`, `data:`, `file:`, `vbscript:`, `blob:`, `about:`,
+	// `filesystem:`, `ftp:`, `ws:` or `wss:`.
 	// The one exception is the literal `cursor://anysphere.cursor-mcp/oauth/callback`.
-	// Both checks use WHATWG `new URL()`, so the scheme and a `localhost` host match in any case,
-	// `https:` may be followed by any number of `/` or `\` (or none), and surrounding whitespace is
-	// allowed and trimmed before the URI is stored; the URI is otherwise stored as sent. `https://`
-	// with no host does not parse. The pattern approximates these rules.
+	// Both checks use WHATWG `new URL()`, so the scheme and a `localhost` host match in any case. The
+	// URI is stored as sent. `https://` with no host does not parse. The pattern approximates these rules.
 	//
 	RedirectUris []string `json:"redirectUris,omitzero"`
 	// Allowed grant types. Defaults to `["authorization_code", "refresh_token"]` if omitted (applied by the service, not Zod).
@@ -88,7 +89,7 @@ type CreateOAuthAppRequest struct {
 	TermsOfServiceURL *string `json:"termsOfServiceUrl,omitzero"`
 	// Whether the app can securely store secrets.
 	// - `true`: Server-side app (secret required for token requests)
-	// - `false`: Browser/mobile app (must use PKCE)
+	// - `false`: Browser/mobile app (must use PKCE). A public app cannot be created with `client_credentials`, and an update cannot add the grant to one; a public app that already had it before this rule keeps it.
 	//
 	IsConfidential *bool `default:"true" json:"isConfidential"`
 	// Access token lifetime in seconds (300–86400)
@@ -100,7 +101,10 @@ type CreateOAuthAppRequest struct {
 	// token's by its owner. Search, chat, agent chat and every record read by
 	// id stay inside it, and inside the connecting user's own permissions.
 	// Omit it for everything the user can see. Sent, it must name at least one id and at
-	// most 50 in all, since it is signed into every token the app gets.
+	// most 50 in all, since it is signed into every token the app gets. A
+	// personal access token's owner can change its limit later with
+	// `PATCH /personal-access-tokens/{tokenId}`; the stored limit, not the
+	// signed one, is then what the token can reach.
 	//
 	KnowledgeLimit *KnowledgeLimit `json:"knowledgeLimit,omitzero"`
 }

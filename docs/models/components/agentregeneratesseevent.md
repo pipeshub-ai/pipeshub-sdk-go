@@ -11,6 +11,7 @@ type-specific fields. Stable gateway-generated top-level outcomes:
   `result` is `{ conversation, recordsUsed, meta }` — the updated
   conversation plus request metadata after the regenerated response
   is persisted.
+  Optional `result.meta.searchDegraded` (`true`) is present only when a search behind the answer was answered from a partial search.
 - `RUN_ERROR` returns `{ type, message, code? }`. Conversation
   lookup failures, unauthorized conversation access, and regenerate
   rule failures such as "not the last message" are reported here.
@@ -19,6 +20,16 @@ Other events are forwarded from the agent backend and should be
 treated as informational updates. Those forwarded lifecycle and
 child-run events may contain `runId`, `threadId`, and `parentRunId`;
 the gateway-generated root terminal event does not.
+
+An agent run that can't use some of its tools for this requester
+(an action or MCP server they have not connected) still answers with
+the rest. The model sees each one as a stub that runs nothing; the
+saved answer carries, as `unavailableTools` (each marked `needed`),
+only those whose stub it called. A
+service-account agent missing its own tools is refused instead:
+`RUN_ERROR` with `code` `toolset_config_missing` or
+`mcp_server_config_missing` and
+`details: { agentId, serviceAccount: true, items: UnavailableTool[], servers }`.
 
 
 

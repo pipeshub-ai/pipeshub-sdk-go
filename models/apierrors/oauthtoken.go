@@ -5,21 +5,173 @@ package apierrors
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
-type BadRequestType string
+type OauthTokenInternalServerErrorType string
 
 const (
-	BadRequestTypeErrorResponse      BadRequestType = "ErrorResponse"
-	BadRequestTypeOAuthErrorResponse BadRequestType = "OAuthErrorResponse"
-	BadRequestTypeUnknown            BadRequestType = "Unknown"
+	OauthTokenInternalServerErrorTypeOAuthErrorResponse OauthTokenInternalServerErrorType = "OAuthErrorResponse"
+	OauthTokenInternalServerErrorTypeErrorResponse      OauthTokenInternalServerErrorType = "ErrorResponse"
+	OauthTokenInternalServerErrorTypeUnknown            OauthTokenInternalServerErrorType = "Unknown"
 )
 
-// BadRequest - The grant is refused with the flat OAuth body `{ error, error_description }`:
+// OauthTokenInternalServerError - PipesHub could not complete the request (for example, its store did not answer, or a stored
+// client secret no longer decrypts): the flat OAuth body `{ "error": "server_error",
+// "error_description": "The authorization server could not complete the request" }`. The
+// description is always that text; the cause is in PipesHub's log. Retry later.
+//
+// The standard error envelope (`INTERNAL_ERROR`) instead when the failure happens before the
+// endpoint (see Body parsers in the introduction).
+type OauthTokenInternalServerError struct {
+	OAuthErrorResponse *OAuthErrorResponse `queryParam:"inline" union:"member"`
+	ErrorResponse      *ErrorResponse      `queryParam:"inline" union:"member"`
+	UnknownRaw         json.RawMessage     `json:"-" union:"unknown"`
+
+	Type OauthTokenInternalServerErrorType
+
+	HTTPMeta components.HTTPMetadata `json:"-"`
+}
+
+var _ error = &OauthTokenInternalServerError{}
+
+func CreateOauthTokenInternalServerErrorOAuthErrorResponse(oAuthErrorResponse OAuthErrorResponse) OauthTokenInternalServerError {
+	typ := OauthTokenInternalServerErrorTypeOAuthErrorResponse
+
+	return OauthTokenInternalServerError{
+		OAuthErrorResponse: &oAuthErrorResponse,
+		Type:               typ,
+	}
+}
+
+func CreateOauthTokenInternalServerErrorErrorResponse(errorResponse ErrorResponse) OauthTokenInternalServerError {
+	typ := OauthTokenInternalServerErrorTypeErrorResponse
+
+	return OauthTokenInternalServerError{
+		ErrorResponse: &errorResponse,
+		Type:          typ,
+	}
+}
+
+func CreateOauthTokenInternalServerErrorUnknown(raw json.RawMessage) OauthTokenInternalServerError {
+	return OauthTokenInternalServerError{
+		UnknownRaw: raw,
+		Type:       OauthTokenInternalServerErrorTypeUnknown,
+	}
+}
+
+func (u OauthTokenInternalServerError) GetUnknownRaw() json.RawMessage {
+	return u.UnknownRaw
+}
+
+func (u OauthTokenInternalServerError) IsUnknown() bool {
+	return u.Type == OauthTokenInternalServerErrorTypeUnknown
+}
+
+func (u *OauthTokenInternalServerError) UnmarshalJSON(data []byte) error {
+	previous := *u
+	*u = OauthTokenInternalServerError{
+		HTTPMeta: previous.HTTPMeta,
+	}
+
+	var candidates []utils.UnionCandidate
+
+	// Collect all valid candidates
+	var oAuthErrorResponse OAuthErrorResponse = OAuthErrorResponse{}
+	if err := utils.UnmarshalJSON(data, &oAuthErrorResponse, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  OauthTokenInternalServerErrorTypeOAuthErrorResponse,
+			Value: &oAuthErrorResponse,
+		})
+	}
+
+	var errorResponse ErrorResponse = ErrorResponse{}
+	if err := utils.UnmarshalJSON(data, &errorResponse, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  OauthTokenInternalServerErrorTypeErrorResponse,
+			Value: &errorResponse,
+		})
+	}
+
+	if len(candidates) == 0 {
+		u.UnknownRaw = json.RawMessage(data)
+		u.Type = OauthTokenInternalServerErrorTypeUnknown
+		return nil
+	}
+
+	// Pick the best candidate using multi-stage filtering
+	best := utils.PickBestUnionCandidate(candidates, data)
+	if best == nil {
+		u.UnknownRaw = json.RawMessage(data)
+		u.Type = OauthTokenInternalServerErrorTypeUnknown
+		return nil
+	}
+
+	// Set the union type and value based on the best candidate
+	u.Type = best.Type.(OauthTokenInternalServerErrorType)
+	switch best.Type {
+	case OauthTokenInternalServerErrorTypeOAuthErrorResponse:
+		u.OAuthErrorResponse = best.Value.(*OAuthErrorResponse)
+		return nil
+	case OauthTokenInternalServerErrorTypeErrorResponse:
+		u.ErrorResponse = best.Value.(*ErrorResponse)
+		return nil
+	}
+
+	u.UnknownRaw = json.RawMessage(data)
+	u.Type = OauthTokenInternalServerErrorTypeUnknown
+	return nil
+}
+
+func (u OauthTokenInternalServerError) MarshalJSON() ([]byte, error) {
+	if u.OAuthErrorResponse != nil {
+		return utils.MarshalJSON(u.OAuthErrorResponse, "", true)
+	}
+
+	if u.ErrorResponse != nil {
+		return utils.MarshalJSON(u.ErrorResponse, "", true)
+	}
+
+	if u.UnknownRaw != nil {
+		return json.RawMessage(u.UnknownRaw), nil
+	}
+	return nil, errors.New("could not marshal union type OauthTokenInternalServerError: all fields are null")
+}
+
+func (u OauthTokenInternalServerError) Error() string {
+	switch u.Type {
+	case OauthTokenInternalServerErrorTypeOAuthErrorResponse:
+		if u.OAuthErrorResponse.ErrorDescription == nil {
+			return "unknown error"
+		}
+
+		return *u.OAuthErrorResponse.ErrorDescription
+	case OauthTokenInternalServerErrorTypeErrorResponse:
+		data, _ := json.Marshal(u.ErrorResponse)
+		return string(data)
+	case OauthTokenInternalServerErrorTypeUnknown:
+		if u.UnknownRaw != nil {
+			return string(u.UnknownRaw)
+		}
+		return "unknown error"
+	default:
+		return "unknown error"
+	}
+}
+
+type OauthTokenBadRequestType string
+
+const (
+	OauthTokenBadRequestTypeErrorResponse      OauthTokenBadRequestType = "ErrorResponse"
+	OauthTokenBadRequestTypeOAuthErrorResponse OauthTokenBadRequestType = "OAuthErrorResponse"
+	OauthTokenBadRequestTypeUnknown            OauthTokenBadRequestType = "Unknown"
+)
+
+// OauthTokenBadRequest - The grant is refused with the flat OAuth body `{ error, error_description }`:
 //   - `invalid_request` - the body fails validation (`unsupported_grant_type` instead when
-//     `grant_type` is a non-empty string the schema does not accept)
+//     `grant_type` is a non-empty string the schema does not accept), or `client_id` or
+//     `client_secret` in the body differs from the `Authorization: Basic` header
 //   - `invalid_grant` - `code`, `redirect_uri`, `refresh_token` or `device_code` missing,
 //     or an unknown, expired or already used authorization code. Also an authorization code
 //     or approved device code whose `knowledgeLimit` the app's current limit no longer
@@ -28,74 +180,82 @@ const (
 //     limit does not refuse it; the token carries the limit the user agreed to. Also a
 //     `refresh_token` that another refresh presenting it at the same time rotated first
 //     ("Refresh token has already been used"); only one of them gets a new pair.
-//   - `unsupported_grant_type` - the app does not have the grant
+//   - `unauthorized_client` - the app does not have the grant
+//   - `unauthorized_client` - a `client_credentials` grant for an app that still stores a
+//     `knowledgeLimit`, which `client_credentials` tokens do not carry ("This application has a
+//     knowledge limit, which client_credentials tokens cannot carry. ..."). Remove the limit from
+//     the app to get a token. Also a stored limit that names nothing or cannot be read ("This
+//     application's knowledge limit could not be read. ..."), in place of a token without a limit.
 //   - `invalid_scope` - a requested scope is not allowed for the app, or the token would carry
 //     no scope at all ("A token must carry at least one scope"). A `client_credentials` grant
 //     drops `openid`, `profile`, `email` and `offline_access`, so it needs at least one other
 //     scope, requested or allowed for the app.
-//   - `authorization_pending`, `slow_down`, `expired_token`, `access_denied` - device_code
+//   - `authorization_pending`, `slow_down`, `expired_token`, `access_denied` - claim grant
+//     polling (see above), and device_code
 //     polling (RFC 8628 Section 3.5): still pending, polled sooner than `interval`, unknown,
 //     expired or already redeemed, or denied by the user. `access_denied` is a `400` here,
 //     not a `403`.
+//   - `invalid_target` - `resource` is not this instance's `/mcp` URL, or a refresh names
+//     another resource than the one its grant was for
 //   - `invalid_target`, `invalid_request`, `invalid_grant`, `invalid_scope`,
 //     `unsupported_grant_type` - a refusal from the token-exchange grant (see above)
-//   - `server_error` - any other failure, also with status `400`. This includes an unknown or
-//     revoked `refresh_token` ("Invalid refresh token") and a `client_credentials` request
-//     without `client_secret`, whose `error_description` is the Node `TypeError` text
-//     (`The "data" argument must be of type string ... Received undefined`). A
-//     `client_credentials` grant whose identity is gone, disabled or being restored is also
-//     refused this way ("The identity this application acts as no longer exists", "... is
-//     disabled", "... is being restored. Try again once that has finished.").
+//   - `invalid_grant` also for an unknown, revoked, expired or already rotated `refresh_token`
+//     ("Refresh token not found", "Refresh token has expired"): drop it and sign in again.
+//   - `unauthorized_client` - a `client_credentials` grant whose identity is gone or disabled
+//     ("The identity this application acts as no longer exists", "... is disabled"). While the
+//     identity is being restored the grant answers `503` instead.
+//
+// A refusal is never `server_error`: that code is only PipesHub's own failure, answered `500`.
 //
 // Also returned, before authentication, when a query value, or any string in a JSON or form-encoded body, looks like markup to the app-wide XSS filter: an HTML tag, a script tag, `<iframe`, `<object`, `<embed` or `<svg` tag, a word starting with `on` followed by `=` (meant for inline event handlers such as `onerror=`, it also catches plain text such as `one=1`), a `javascript:` or `data:text/html` URL, an encoded script tag (`&lt;script`, `%3cscript`), or any string longer than 100,000 characters (`HTTP_BAD_REQUEST`, "HTML tags, scripts, and XSS content are not allowed in ...", naming the field or query parameter; a string over 100,000 characters is refused as too long instead). A JSON body that does not parse is refused the same way, also before authentication (`HTTP_BAD_REQUEST`, "The request body is not valid JSON.").
-type BadRequest struct {
+type OauthTokenBadRequest struct {
 	ErrorResponse      *ErrorResponse      `queryParam:"inline" union:"member"`
 	OAuthErrorResponse *OAuthErrorResponse `queryParam:"inline" union:"member"`
 	UnknownRaw         json.RawMessage     `json:"-" union:"unknown"`
 
-	Type BadRequestType
+	Type OauthTokenBadRequestType
 
 	HTTPMeta components.HTTPMetadata `json:"-"`
 }
 
-var _ error = &BadRequest{}
+var _ error = &OauthTokenBadRequest{}
 
-func CreateBadRequestErrorResponse(errorResponse ErrorResponse) BadRequest {
-	typ := BadRequestTypeErrorResponse
+func CreateOauthTokenBadRequestErrorResponse(errorResponse ErrorResponse) OauthTokenBadRequest {
+	typ := OauthTokenBadRequestTypeErrorResponse
 
-	return BadRequest{
+	return OauthTokenBadRequest{
 		ErrorResponse: &errorResponse,
 		Type:          typ,
 	}
 }
 
-func CreateBadRequestOAuthErrorResponse(oAuthErrorResponse OAuthErrorResponse) BadRequest {
-	typ := BadRequestTypeOAuthErrorResponse
+func CreateOauthTokenBadRequestOAuthErrorResponse(oAuthErrorResponse OAuthErrorResponse) OauthTokenBadRequest {
+	typ := OauthTokenBadRequestTypeOAuthErrorResponse
 
-	return BadRequest{
+	return OauthTokenBadRequest{
 		OAuthErrorResponse: &oAuthErrorResponse,
 		Type:               typ,
 	}
 }
 
-func CreateBadRequestUnknown(raw json.RawMessage) BadRequest {
-	return BadRequest{
+func CreateOauthTokenBadRequestUnknown(raw json.RawMessage) OauthTokenBadRequest {
+	return OauthTokenBadRequest{
 		UnknownRaw: raw,
-		Type:       BadRequestTypeUnknown,
+		Type:       OauthTokenBadRequestTypeUnknown,
 	}
 }
 
-func (u BadRequest) GetUnknownRaw() json.RawMessage {
+func (u OauthTokenBadRequest) GetUnknownRaw() json.RawMessage {
 	return u.UnknownRaw
 }
 
-func (u BadRequest) IsUnknown() bool {
-	return u.Type == BadRequestTypeUnknown
+func (u OauthTokenBadRequest) IsUnknown() bool {
+	return u.Type == OauthTokenBadRequestTypeUnknown
 }
 
-func (u *BadRequest) UnmarshalJSON(data []byte) error {
+func (u *OauthTokenBadRequest) UnmarshalJSON(data []byte) error {
 	previous := *u
-	*u = BadRequest{
+	*u = OauthTokenBadRequest{
 		HTTPMeta: previous.HTTPMeta,
 	}
 
@@ -105,7 +265,7 @@ func (u *BadRequest) UnmarshalJSON(data []byte) error {
 	var errorResponse ErrorResponse = ErrorResponse{}
 	if err := utils.UnmarshalJSON(data, &errorResponse, "", true, nil); err == nil {
 		candidates = append(candidates, utils.UnionCandidate{
-			Type:  BadRequestTypeErrorResponse,
+			Type:  OauthTokenBadRequestTypeErrorResponse,
 			Value: &errorResponse,
 		})
 	}
@@ -113,14 +273,14 @@ func (u *BadRequest) UnmarshalJSON(data []byte) error {
 	var oAuthErrorResponse OAuthErrorResponse = OAuthErrorResponse{}
 	if err := utils.UnmarshalJSON(data, &oAuthErrorResponse, "", true, nil); err == nil {
 		candidates = append(candidates, utils.UnionCandidate{
-			Type:  BadRequestTypeOAuthErrorResponse,
+			Type:  OauthTokenBadRequestTypeOAuthErrorResponse,
 			Value: &oAuthErrorResponse,
 		})
 	}
 
 	if len(candidates) == 0 {
 		u.UnknownRaw = json.RawMessage(data)
-		u.Type = BadRequestTypeUnknown
+		u.Type = OauthTokenBadRequestTypeUnknown
 		return nil
 	}
 
@@ -128,27 +288,27 @@ func (u *BadRequest) UnmarshalJSON(data []byte) error {
 	best := utils.PickBestUnionCandidate(candidates, data)
 	if best == nil {
 		u.UnknownRaw = json.RawMessage(data)
-		u.Type = BadRequestTypeUnknown
+		u.Type = OauthTokenBadRequestTypeUnknown
 		return nil
 	}
 
 	// Set the union type and value based on the best candidate
-	u.Type = best.Type.(BadRequestType)
+	u.Type = best.Type.(OauthTokenBadRequestType)
 	switch best.Type {
-	case BadRequestTypeErrorResponse:
+	case OauthTokenBadRequestTypeErrorResponse:
 		u.ErrorResponse = best.Value.(*ErrorResponse)
 		return nil
-	case BadRequestTypeOAuthErrorResponse:
+	case OauthTokenBadRequestTypeOAuthErrorResponse:
 		u.OAuthErrorResponse = best.Value.(*OAuthErrorResponse)
 		return nil
 	}
 
 	u.UnknownRaw = json.RawMessage(data)
-	u.Type = BadRequestTypeUnknown
+	u.Type = OauthTokenBadRequestTypeUnknown
 	return nil
 }
 
-func (u BadRequest) MarshalJSON() ([]byte, error) {
+func (u OauthTokenBadRequest) MarshalJSON() ([]byte, error) {
 	if u.ErrorResponse != nil {
 		return utils.MarshalJSON(u.ErrorResponse, "", true)
 	}
@@ -160,18 +320,21 @@ func (u BadRequest) MarshalJSON() ([]byte, error) {
 	if u.UnknownRaw != nil {
 		return json.RawMessage(u.UnknownRaw), nil
 	}
-	return nil, errors.New("could not marshal union type BadRequest: all fields are null")
+	return nil, errors.New("could not marshal union type OauthTokenBadRequest: all fields are null")
 }
 
-func (u BadRequest) Error() string {
+func (u OauthTokenBadRequest) Error() string {
 	switch u.Type {
-	case BadRequestTypeErrorResponse:
+	case OauthTokenBadRequestTypeErrorResponse:
 		data, _ := json.Marshal(u.ErrorResponse)
 		return string(data)
-	case BadRequestTypeOAuthErrorResponse:
-		data, _ := json.Marshal(u.OAuthErrorResponse)
-		return string(data)
-	case BadRequestTypeUnknown:
+	case OauthTokenBadRequestTypeOAuthErrorResponse:
+		if u.OAuthErrorResponse.ErrorDescription == nil {
+			return "unknown error"
+		}
+
+		return *u.OAuthErrorResponse.ErrorDescription
+	case OauthTokenBadRequestTypeUnknown:
 		if u.UnknownRaw != nil {
 			return string(u.UnknownRaw)
 		}

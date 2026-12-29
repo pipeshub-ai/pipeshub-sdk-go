@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"net/http"
 	"net/url"
 )
@@ -23,7 +23,9 @@ import (
 // or organizations. Each app receives a client ID and secret for authentication.
 //
 // **Who can see which apps**
-// - **Everyone (including org admins)** sees and manages only OAuth apps **they created** (`createdBy`). Other members' apps are hidden (not listed; individual operations return not found).
+// - **Members** see and manage only OAuth apps **they created** (`createdBy`). Other members' apps are hidden (not listed; individual operations return not found).
+// - **Org admins** see every OAuth app of their organization (internal and dynamically registered clients excepted), with its creator, and may view, suspend, activate or delete any of them and list or revoke its tokens. An admin may also choose the service account an app's tokens act as (`token-identity`). Changing the app itself (`PUT /oauth-clients/{appId}`, `regenerate-secret`) stays with its creator; an admin gets `404` on someone else's app there, as a member does.
+// - **Deleting a user** hands the apps they created to the admin who deleted them, so other people's connections keep working. An app whose own `client_credentials` tokens act as that user (no service account named) is deleted instead, with its tokens.
 //
 // **Session only**
 // - Every `/oauth-clients/*` route requires the user's interactive session JWT. OAuth access tokens and personal access tokens (`phpat_...`) are rejected with `403`, so a token issued to a client can never register, reconfigure, or revoke clients on its own.
@@ -31,6 +33,7 @@ import (
 // **Who authorizes vs. client credentials**
 // - **Authorization code:** Any authenticated user in the workspace may complete consent for a valid `client_id`; issued tokens represent **that user**.
 // - **Client credentials:** Access tokens represent the **service account the app is pointed at**, never the caller. An app that allows this grant must name one at creation, and only an administrator may choose it. Apps created before that rule, and never bound, still represent the **OAuth app creator** — the fallback this rule exists to remove.
+// - **Agents and chat need a person:** agents and the assistant answer as the person asking, so a token with no person behind it (a `client_credentials` token, or a service account's own token) gets `403` on every route that runs an agent or a chat turn, starts or continues a run, or creates, resumes or runs a schedule. An integration that chats uses a personal access token or a user's OAuth token; a delegated token acts as its person and is accepted.
 //
 // **Scopes**
 // - `GET /oauth-clients/scopes` returns scopes grouped by category for the **signed-in user's role**.
@@ -60,21 +63,16 @@ func newOAuthApps(rootSDK *Pipeshub, sdkConfig config.SDKConfiguration, hooks *h
 }
 
 // ListOAuthApps - List OAuth apps
-// Returns a paginated list of OAuth apps registered by the signed-in user. Access is creator-scoped — even org admins only see apps they created themselves, so this endpoint is safe to use for per-user developer dashboards without leaking org-wide app metadata.
+// Returns a paginated list of OAuth apps. A member gets the apps they registered. An org admin gets every app of the organization (internal and dynamically registered clients excepted), each with `createdBy`, `createdByName` and `createdByEmail`, so an app registered under a misleading name can be found and suspended or deleted.
+//
+// `createdBy` narrows the list to one person's apps; an admin uses it to see what a user leaves behind before deleting them. For a member, any `createdBy` other than their own id yields an empty page.
 //
 // Each entry carries the full app configuration except the client secret, which is only ever returned at creation time and immediately after a regeneration.
 //
 // Use the `status` query parameter to filter by lifecycle state (`active`, `suspended`, `revoked`) and `search` for a case-insensitive substring match against `name` or `description`.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
-func (s *OAuthApps) ListOAuthApps(ctx context.Context, page *int64, limit *int64, status *operations.ListOAuthAppsStatus, search *string, opts ...operations.Option) (*operations.ListOAuthAppsResponse, error) {
-	request := operations.ListOAuthAppsRequest{
-		Page:   page,
-		Limit:  limit,
-		Status: status,
-		Search: search,
-	}
-
+func (s *OAuthApps) ListOAuthApps(ctx context.Context, request operations.ListOAuthAppsRequest, opts ...operations.Option) (*operations.ListOAuthAppsResponse, error) {
 	o := operations.Options{}
 	supportedOptions := []string{
 		operations.SupportedOptionRetries,
@@ -259,6 +257,10 @@ func (s *OAuthApps) ListOAuthApps(ctx context.Context, page *int64, limit *int64
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 400:
+		fallthrough
+	case httpRes.StatusCode == 401:
+		fallthrough
+	case httpRes.StatusCode == 403:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -283,33 +285,6 @@ func (s *OAuthApps) ListOAuthApps(ctx context.Context, page *int64, limit *int64
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 401:
-		fallthrough
-	case httpRes.StatusCode == 403:
-		switch {
-		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-
-			var out apierrors.ApplicationJSONErrorResponse
-			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
-				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
-			}
-
-			out.HTTPMeta = components.HTTPMetadata{
-				Request:  req,
-				Response: httpRes,
-			}
-			return nil, &out
-		default:
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
-		}
 	case httpRes.StatusCode == 429:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
@@ -318,7 +293,7 @@ func (s *OAuthApps) ListOAuthApps(ctx context.Context, page *int64, limit *int64
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -385,7 +360,7 @@ func (s *OAuthApps) ListOAuthApps(ctx context.Context, page *int64, limit *int64
 }
 
 // CreateOAuthApp - Create OAuth app
-// Register a new OAuth app for the organization. Any authenticated org member may create apps; the creator is recorded as the app's owner and is the only user who can subsequently read, update, suspend, activate, regenerate the secret of, or delete it.
+// Register a new OAuth app for the organization. Any authenticated org member may create apps; the creator is recorded as the app's owner and is the only user who can subsequently update it or regenerate its secret. The creator and the org's admins can read, suspend, activate or delete it.
 //
 // The `clientSecret` is returned in this response **only** — it is stored hashed server-side and cannot be retrieved later. Persist it before exiting the create flow; if it is ever lost, rotate via `POST /oauth-clients/{appId}/regenerate-secret`.
 //
@@ -595,7 +570,7 @@ func (s *OAuthApps) CreateOAuthApp(ctx context.Context, request components.Creat
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -620,7 +595,7 @@ func (s *OAuthApps) CreateOAuthApp(ctx context.Context, request components.Creat
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -689,7 +664,7 @@ func (s *OAuthApps) CreateOAuthApp(ctx context.Context, request components.Creat
 // ListOAuthScopes - List available scopes
 // Returns the OAuth scopes the signed-in user is permitted to register on new or updated apps, grouped by category. Use this to populate scope-picker UIs and to validate `allowedScopes` client-side before submitting to `createOAuthApp` / `updateOAuthApp`.
 //
-// The result is role-aware. Org admins (members of an admin user group) receive every registered scope; everyone else is filtered to exclude admin-only scopes: `org:write`, `org:admin`, `user:invite`, `user:delete`, `usergroup:write`, `team:write`, `config:write`, `crawl:write`, `crawl:delete`.
+// The result is role-aware. Org admins (members of an admin user group) receive every registered scope; everyone else is filtered to exclude admin-only scopes: `org:write`, `org:admin`, `user:invite`, `user:delete`, `usergroup:write`, `team:write`, `crawl:write`, `crawl:delete`. `config:write` is not offered to anyone: organization configuration changes only from an interactive session.
 //
 // Each key in the `scopes` map matches the `category` field on the `OAuthScopeInfo` entries it contains. A category may appear with an empty array when every scope it contains is restricted for the caller — treat empty buckets as "no permitted scopes in this group", not as a missing category.
 //
@@ -877,6 +852,10 @@ func (s *OAuthApps) ListOAuthScopes(ctx context.Context, opts ...operations.Opti
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 400:
+		fallthrough
+	case httpRes.StatusCode == 401:
+		fallthrough
+	case httpRes.StatusCode == 403:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -901,33 +880,6 @@ func (s *OAuthApps) ListOAuthScopes(ctx context.Context, opts ...operations.Opti
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 401:
-		fallthrough
-	case httpRes.StatusCode == 403:
-		switch {
-		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-
-			var out apierrors.ApplicationJSONErrorResponse
-			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
-				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
-			}
-
-			out.HTTPMeta = components.HTTPMetadata{
-				Request:  req,
-				Response: httpRes,
-			}
-			return nil, &out
-		default:
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
-		}
 	case httpRes.StatusCode == 429:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
@@ -936,7 +888,7 @@ func (s *OAuthApps) ListOAuthScopes(ctx context.Context, opts ...operations.Opti
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1003,9 +955,9 @@ func (s *OAuthApps) ListOAuthScopes(ctx context.Context, opts ...operations.Opti
 }
 
 // GetOAuthApp - Get OAuth app details
-// Returns the full configuration of an OAuth app you registered. The `clientSecret` is never echoed back here; if you need a new one, call `POST /oauth-clients/{appId}/regenerate-secret`.
+// Returns the full configuration of an OAuth app you registered, or for an org admin any app of the organization. The `clientSecret` is never echoed back here; if you need a new one, call `POST /oauth-clients/{appId}/regenerate-secret`.
 //
-// Access is creator-scoped: even org admins receive `404` for apps owned by other users. This avoids leaking app metadata across org members and keeps the read surface symmetric with `listOAuthApps`.
+// A member receives `404` for apps owned by other users, which keeps the read surface symmetric with `listOAuthApps`.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *OAuthApps) GetOAuthApp(ctx context.Context, appID string, opts ...operations.Option) (*operations.GetOAuthAppResponse, error) {
@@ -1206,7 +1158,7 @@ func (s *OAuthApps) GetOAuthApp(ctx context.Context, appID string, opts ...opera
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1231,7 +1183,7 @@ func (s *OAuthApps) GetOAuthApp(ctx context.Context, appID string, opts ...opera
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1310,7 +1262,7 @@ func (s *OAuthApps) GetOAuthApp(ctx context.Context, appID string, opts ...opera
 // `PUT /oauth-clients/{appId}/token-identity`. An application that already allows the grant without a
 // service account predates this rule and can still be edited.
 //
-// Creator-only: even org admins cannot edit apps owned by other users.
+// Creator-only, for org admins too: an admin can view, suspend, activate or delete another person's app, but changing it could redirect the codes of everyone who consents to it or mint tokens that act as its creator. An admin gets `404`, as a member does.
 //
 // When modifying `allowedScopes`, the new set must remain a subset of the caller's role-aware scope list (same rule as `GET /oauth-clients/scopes`). The Zod refine on `updateAppSchema` only looks at the body: it refuses `allowedGrantTypes` containing `authorization_code` together with an empty `redirectUris` (`400 VALIDATION_ERROR`), but sending `authorization_code` without `redirectUris` is accepted even when the stored app has no redirect URI.
 //
@@ -1525,7 +1477,7 @@ func (s *OAuthApps) UpdateOAuthApp(ctx context.Context, appID string, body *comp
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1550,7 +1502,7 @@ func (s *OAuthApps) UpdateOAuthApp(ctx context.Context, appID string, body *comp
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1619,7 +1571,7 @@ func (s *OAuthApps) UpdateOAuthApp(ctx context.Context, appID string, body *comp
 // DeleteOAuthApp - Delete OAuth app
 // Soft-deletes an OAuth app. The app is flagged `isDeleted=true` on the `OAuthApp` document, removed from list/get responses for every caller, and all of its access and refresh tokens are revoked in the same operation. There is no restore endpoint — deletion is final.
 //
-// Creator-only: even org admins cannot delete apps owned by other users.
+// The creator or an org admin.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *OAuthApps) DeleteOAuthApp(ctx context.Context, appID string, opts ...operations.Option) (*operations.DeleteOAuthAppResponse, error) {
@@ -1820,7 +1772,7 @@ func (s *OAuthApps) DeleteOAuthApp(ctx context.Context, appID string, opts ...op
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1845,7 +1797,7 @@ func (s *OAuthApps) DeleteOAuthApp(ctx context.Context, appID string, opts ...op
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1914,9 +1866,11 @@ func (s *OAuthApps) DeleteOAuthApp(ctx context.Context, appID string, opts ...op
 // RegenerateOAuthAppSecret - Regenerate client secret
 // Generates a fresh client secret for an OAuth app. The previous secret is invalidated immediately — any client still presenting it will fail token exchange at `POST /oauth2/token` until updated.
 //
-// The new secret is returned in this response **only** and cannot be retrieved later. Pair this call with credential propagation to every integration that uses the app. If the rotation was triggered by a suspected leak, also call `POST /oauth-clients/{appId}/revoke-all-tokens` to invalidate already-issued access and refresh tokens instead of waiting for their natural expiry.
+// The new secret is returned in this response **only** and cannot be retrieved later. Pair this call with credential propagation to every integration that uses the app.
 //
-// Creator-only: even org admins cannot rotate secrets for other users' apps.
+// Every access and refresh token already issued to the app is revoked in the same call, so tokens obtained with the old secret stop working at once; integrations must obtain new tokens with the new secret. There is no need to call `POST /oauth-clients/{appId}/revoke-all-tokens` as well. If the tokens cannot be revoked, the call fails with `500` and returns no secret. The old secret stays invalid and the app accepts no secret until you regenerate it again, which also retries the revocation.
+//
+// Creator-only, for org admins too: an admin can view, suspend, activate or delete another person's app, but changing it could redirect the codes of everyone who consents to it or mint tokens that act as its creator. An admin gets `404`, as a member does.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *OAuthApps) RegenerateOAuthAppSecret(ctx context.Context, appID string, opts ...operations.Option) (*operations.RegenerateOAuthAppSecretResponse, error) {
@@ -2117,7 +2071,7 @@ func (s *OAuthApps) RegenerateOAuthAppSecret(ctx context.Context, appID string, 
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -2142,7 +2096,7 @@ func (s *OAuthApps) RegenerateOAuthAppSecret(ctx context.Context, appID string, 
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -2213,7 +2167,7 @@ func (s *OAuthApps) RegenerateOAuthAppSecret(ctx context.Context, appID string, 
 //
 // Use this for temporary suspensions where you intend to reactivate later. For permanent removal, use `DELETE /oauth-clients/{appId}`. Suspending an app that is already suspended returns `400`.
 //
-// Creator-only.
+// The creator or an org admin.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *OAuthApps) SuspendOAuthApp(ctx context.Context, appID string, opts ...operations.Option) (*operations.SuspendOAuthAppResponse, error) {
@@ -2407,6 +2361,8 @@ func (s *OAuthApps) SuspendOAuthApp(ctx context.Context, appID string, opts ...o
 	case httpRes.StatusCode == 403:
 		fallthrough
 	case httpRes.StatusCode == 404:
+		fallthrough
+	case httpRes.StatusCode == 409:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -2414,7 +2370,7 @@ func (s *OAuthApps) SuspendOAuthApp(ctx context.Context, appID string, opts ...o
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -2439,7 +2395,7 @@ func (s *OAuthApps) SuspendOAuthApp(ctx context.Context, appID string, opts ...o
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -2510,7 +2466,7 @@ func (s *OAuthApps) SuspendOAuthApp(ctx context.Context, appID string, opts ...o
 //
 // Activating an app that is already active returns `400`. A deleted app (the only way an app becomes `revoked`) is hidden from every lookup, so activating it returns `404`, not the service's "Cannot activate a revoked app" `400`; the only path back is to register a new app.
 //
-// Creator-only.
+// The creator or an org admin.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *OAuthApps) ActivateOAuthApp(ctx context.Context, appID string, opts ...operations.Option) (*operations.ActivateOAuthAppResponse, error) {
@@ -2704,6 +2660,8 @@ func (s *OAuthApps) ActivateOAuthApp(ctx context.Context, appID string, opts ...
 	case httpRes.StatusCode == 403:
 		fallthrough
 	case httpRes.StatusCode == 404:
+		fallthrough
+	case httpRes.StatusCode == 409:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -2711,7 +2669,7 @@ func (s *OAuthApps) ActivateOAuthApp(ctx context.Context, appID string, opts ...
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -2736,7 +2694,7 @@ func (s *OAuthApps) ActivateOAuthApp(ctx context.Context, appID string, opts ...
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -2807,7 +2765,7 @@ func (s *OAuthApps) ActivateOAuthApp(ctx context.Context, appID string, opts ...
 //
 // Each entry includes the token type (`access` or `refresh`), the user the token was issued for (omitted for client-credentials access tokens), the granted scopes, the issuance and expiry timestamps, and the revocation flag. Each type is capped at 100 most-recent rows server-side (`listTokensForApp` in `oauth_token.service.ts`); revoked and expired tokens are excluded.
 //
-// Creator-only.
+// The creator or an org admin.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *OAuthApps) ListOAuthAppTokens(ctx context.Context, appID string, opts ...operations.Option) (*operations.ListOAuthAppTokensResponse, error) {
@@ -3008,7 +2966,7 @@ func (s *OAuthApps) ListOAuthAppTokens(ctx context.Context, appID string, opts .
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -3033,7 +2991,7 @@ func (s *OAuthApps) ListOAuthAppTokens(ctx context.Context, appID string, opts .
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -3104,7 +3062,7 @@ func (s *OAuthApps) ListOAuthAppTokens(ctx context.Context, appID string, opts .
 //
 // The response carries only a confirmation `message`; it does not say how many tokens were revoked. Clients of this app must then obtain new tokens via the standard OAuth flow.
 //
-// Creator-only.
+// The creator or an org admin.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *OAuthApps) RevokeAllOAuthAppTokens(ctx context.Context, appID string, opts ...operations.Option) (*operations.RevokeAllOAuthAppTokensResponse, error) {
@@ -3305,7 +3263,7 @@ func (s *OAuthApps) RevokeAllOAuthAppTokens(ctx context.Context, appID string, o
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -3330,7 +3288,7 @@ func (s *OAuthApps) RevokeAllOAuthAppTokens(ctx context.Context, appID string, o
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}

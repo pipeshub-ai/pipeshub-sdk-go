@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type Ratings struct {
@@ -342,6 +342,12 @@ type MessageFeedback struct {
 	Source *MessageFeedbackSource `default:"user" json:"source"`
 	// User who submitted the feedback
 	FeedbackProvider *string `json:"feedbackProvider,omitzero"`
+	// G-15, the durable run that wrote the rated answer; absent for an answer no run wrote.
+	RunID *string `json:"runId,omitzero"`
+	// G-15, the agent that answered; absent for a built-in chat.
+	AgentKey *string `json:"agentKey,omitzero"`
+	// G-15, the published agent version the run ran.
+	AgentVersion *int64 `json:"agentVersion,omitzero"`
 	// Time the feedback was created, stored as a Number (epoch milliseconds)
 	// with a server-side default of `Date.now`, so always present in responses.
 	// Not an ISO 8601 datetime.
@@ -425,6 +431,27 @@ func (m *MessageFeedback) GetFeedbackProvider() *string {
 		return nil
 	}
 	return m.FeedbackProvider
+}
+
+func (m *MessageFeedback) GetRunID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.RunID
+}
+
+func (m *MessageFeedback) GetAgentKey() *string {
+	if m == nil {
+		return nil
+	}
+	return m.AgentKey
+}
+
+func (m *MessageFeedback) GetAgentVersion() *int64 {
+	if m == nil {
+		return nil
+	}
+	return m.AgentVersion
 }
 
 func (m *MessageFeedback) GetTimestamp() *int64 {

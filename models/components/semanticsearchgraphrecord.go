@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // SemanticSearchGraphRecord - Graph record vertex returned in `records` and as values of `virtual_to_record_map`.
@@ -12,25 +12,35 @@ import (
 // usually include `_key`, `_id`, `_rev`, `orgId`, `recordName`, `externalRecordId`, `recordType`, `origin`,
 // `createdAtTimestamp`, and `connectorId`. Extend this schema when new stable fields appear on Record vertices.
 //
+// Record fields respect folder visibility: `parentNodeId` (with `externalParentId`) is the last folder of the
+// caller's trail to the record, `recordGroupId` (with `externalGroupId`) and `rootRecordGroupId` are `null` when
+// the caller may not read that node, every one of them is present, and all are `null` when access cannot be
+// checked. `webUrl` is the record's own page (`/record/{recordId}`), with `hideWeburl` `true`, unless the
+// source's links name the item alone or its access is set on a whole container; the same holds in each hit's
+// `metadata`.
+//
 // For a connected app with a limit, a parent the limit leaves out is not named: `recordGroupId`
 // (with `externalGroupId`), `rootRecordGroupId` and `parentNodeId` (with `externalParentId`) are `null`
 // for it, and `location` keeps only the part of the trail inside the limit, or is left out.
 // `connectorInstanceName`, the source's or collection's own name, is left out unless the limit
 // covers that app whole; this applies to each hit's `metadata` too.
 type SemanticSearchGraphRecord struct {
-	RecordName                  optionalnullable.OptionalNullable[string]  `json:"recordName,omitzero"`
-	ExternalRecordID            optionalnullable.OptionalNullable[string]  `json:"externalRecordId,omitzero"`
-	RecordType                  optionalnullable.OptionalNullable[string]  `json:"recordType,omitzero"`
-	Origin                      optionalnullable.OptionalNullable[string]  `json:"origin,omitzero"`
-	CreatedAtTimestamp          optionalnullable.OptionalNullable[float64] `json:"createdAtTimestamp,omitzero"`
-	ConnectorID                 optionalnullable.OptionalNullable[string]  `json:"connectorId,omitzero"`
-	OrgID                       optionalnullable.OptionalNullable[string]  `json:"orgId,omitzero"`
-	UpdatedAtTimestamp          optionalnullable.OptionalNullable[float64] `json:"updatedAtTimestamp,omitzero"`
-	ExternalGroupID             optionalnullable.OptionalNullable[string]  `json:"externalGroupId,omitzero"`
-	ExternalParentID            optionalnullable.OptionalNullable[string]  `json:"externalParentId,omitzero"`
-	ExternalRevisionID          optionalnullable.OptionalNullable[string]  `json:"externalRevisionId,omitzero"`
-	ExternalRootGroupID         optionalnullable.OptionalNullable[string]  `json:"externalRootGroupId,omitzero"`
-	RecordGroupID               optionalnullable.OptionalNullable[string]  `json:"recordGroupId,omitzero"`
+	RecordName          optionalnullable.OptionalNullable[string]  `json:"recordName,omitzero"`
+	ExternalRecordID    optionalnullable.OptionalNullable[string]  `json:"externalRecordId,omitzero"`
+	RecordType          optionalnullable.OptionalNullable[string]  `json:"recordType,omitzero"`
+	Origin              optionalnullable.OptionalNullable[string]  `json:"origin,omitzero"`
+	CreatedAtTimestamp  optionalnullable.OptionalNullable[float64] `json:"createdAtTimestamp,omitzero"`
+	ConnectorID         optionalnullable.OptionalNullable[string]  `json:"connectorId,omitzero"`
+	OrgID               optionalnullable.OptionalNullable[string]  `json:"orgId,omitzero"`
+	UpdatedAtTimestamp  optionalnullable.OptionalNullable[float64] `json:"updatedAtTimestamp,omitzero"`
+	ExternalGroupID     optionalnullable.OptionalNullable[string]  `json:"externalGroupId,omitzero"`
+	ExternalParentID    optionalnullable.OptionalNullable[string]  `json:"externalParentId,omitzero"`
+	ExternalRevisionID  optionalnullable.OptionalNullable[string]  `json:"externalRevisionId,omitzero"`
+	ExternalRootGroupID optionalnullable.OptionalNullable[string]  `json:"externalRootGroupId,omitzero"`
+	RecordGroupID       optionalnullable.OptionalNullable[string]  `json:"recordGroupId,omitzero"`
+	// The top-most record group of the record's chain, or `null` when the caller may not read it.
+	//
+	RootRecordGroupID           optionalnullable.OptionalNullable[string]  `json:"rootRecordGroupId,omitzero"`
 	Version                     optionalnullable.OptionalNullable[float64] `json:"version,omitzero"`
 	ConnectorName               optionalnullable.OptionalNullable[string]  `json:"connectorName,omitzero"`
 	MimeType                    optionalnullable.OptionalNullable[string]  `json:"mimeType,omitzero"`
@@ -40,8 +50,9 @@ type SemanticSearchGraphRecord struct {
 	SourceLastModifiedTimestamp optionalnullable.OptionalNullable[float64] `json:"sourceLastModifiedTimestamp,omitzero"`
 	IsDeleted                   optionalnullable.OptionalNullable[bool]    `json:"isDeleted,omitzero"`
 	IsArchived                  optionalnullable.OptionalNullable[bool]    `json:"isArchived,omitzero"`
-	IsVLMOcrProcessed           optionalnullable.OptionalNullable[bool]    `json:"isVLMOcrProcessed,omitzero"`
-	DeletedByUserID             optionalnullable.OptionalNullable[string]  `json:"deletedByUserId,omitzero"`
+	// True when the last indexing sent the whole document to OCR (a scanned file); pages OCR could not read are named in indexingNote. False for a document read from its text layer, including one with a few pages read by OCR, after a re-index that read the text layer, and on a new record before it is first indexed. Null or absent on a record stored without the field.
+	IsVLMOcrProcessed optionalnullable.OptionalNullable[bool]   `json:"isVLMOcrProcessed,omitzero"`
+	DeletedByUserID   optionalnullable.OptionalNullable[string] `json:"deletedByUserId,omitzero"`
 	// When a restore last brought the file back from the trash (epoch milliseconds); see `restoredAtTimestamp` on GET /knowledgeBase/record/{recordId}.
 	RestoredAtTimestamp optionalnullable.OptionalNullable[float64] `json:"restoredAtTimestamp,omitzero"`
 	ProcessingStartedAt optionalnullable.OptionalNullable[float64] `json:"processingStartedAt,omitzero"`
@@ -72,18 +83,19 @@ type SemanticSearchGraphRecord struct {
 	// `contentRev` on GET /knowledgeBase/record/{recordId}. Absent on
 	// records not indexed since pipeline stages were introduced.
 	//
-	ContentRev        optionalnullable.OptionalNullable[string]   `json:"contentRev,omitzero"`
-	PreviewRenderable optionalnullable.OptionalNullable[bool]     `json:"previewRenderable,omitzero"`
-	IsShared          optionalnullable.OptionalNullable[bool]     `json:"isShared,omitzero"`
-	IsDependentNode   optionalnullable.OptionalNullable[bool]     `json:"isDependentNode,omitzero"`
-	ParentNodeID      optionalnullable.OptionalNullable[string]   `json:"parentNodeId,omitzero"`
-	HideWeburl        optionalnullable.OptionalNullable[bool]     `json:"hideWeburl,omitzero"`
-	IsInternal        optionalnullable.OptionalNullable[bool]     `json:"isInternal,omitzero"`
-	Md5Checksum       optionalnullable.OptionalNullable[string]   `json:"md5Checksum,omitzero"`
-	SizeInBytes       optionalnullable.OptionalNullable[float64]  `json:"sizeInBytes,omitzero"`
-	Definition        optionalnullable.OptionalNullable[string]   `json:"definition,omitzero"`
-	SourceTables      optionalnullable.OptionalNullable[[]string] `json:"sourceTables,omitzero"`
-	RowCount          optionalnullable.OptionalNullable[float64]  `json:"rowCount,omitzero"`
+	ContentRev        optionalnullable.OptionalNullable[string] `json:"contentRev,omitzero"`
+	PreviewRenderable optionalnullable.OptionalNullable[bool]   `json:"previewRenderable,omitzero"`
+	IsShared          optionalnullable.OptionalNullable[bool]   `json:"isShared,omitzero"`
+	IsDependentNode   optionalnullable.OptionalNullable[bool]   `json:"isDependentNode,omitzero"`
+	ParentNodeID      optionalnullable.OptionalNullable[string] `json:"parentNodeId,omitzero"`
+	// True when the record's link in its source system must not be shown or opened (for example a storage console link or a local path). The response still carries webUrl; a client that honours this flag shows no external link for the record (where PipesHub can show the record itself, the client may offer that instead). Absent or false: the link may be shown.
+	HideWeburl   optionalnullable.OptionalNullable[bool]     `json:"hideWeburl,omitzero"`
+	IsInternal   optionalnullable.OptionalNullable[bool]     `json:"isInternal,omitzero"`
+	Md5Checksum  optionalnullable.OptionalNullable[string]   `json:"md5Checksum,omitzero"`
+	SizeInBytes  optionalnullable.OptionalNullable[float64]  `json:"sizeInBytes,omitzero"`
+	Definition   optionalnullable.OptionalNullable[string]   `json:"definition,omitzero"`
+	SourceTables optionalnullable.OptionalNullable[[]string] `json:"sourceTables,omitzero"`
+	RowCount     optionalnullable.OptionalNullable[float64]  `json:"rowCount,omitzero"`
 	// `true` when the record is a stub parent created for an ancestor that
 	// is not yet synced or is out of scope; replaced when the real record syncs.
 	//
@@ -107,7 +119,12 @@ type SemanticSearchGraphRecord struct {
 	// limited to records the caller may read, at most 10 per relation. For a
 	// connected app with a limit, only records inside it. Absent when there are none.
 	//
-	LinkedRecords []SemanticSearchLinkedRecord              `json:"linkedRecords,omitzero"`
+	LinkedRecords []SemanticSearchLinkedRecord `json:"linkedRecords,omitzero"`
+	// On `records` entries only: what the record's own source metadata says of it, one fact per
+	// line, as the assistant reads it in the record's header (for example its status or the
+	// version number its source gives it). Read from this record alone. Absent when there is none.
+	//
+	HeaderDetails []string                                  `json:"headerDetails,omitzero"`
 	Key           optionalnullable.OptionalNullable[string] `json:"_key,omitzero"`
 	ID            optionalnullable.OptionalNullable[string] `json:"_id,omitzero"`
 	Rev           optionalnullable.OptionalNullable[string] `json:"_rev,omitzero"`
@@ -213,6 +230,13 @@ func (s *SemanticSearchGraphRecord) GetRecordGroupID() optionalnullable.Optional
 		return nil
 	}
 	return s.RecordGroupID
+}
+
+func (s *SemanticSearchGraphRecord) GetRootRecordGroupID() optionalnullable.OptionalNullable[string] {
+	if s == nil {
+		return nil
+	}
+	return s.RootRecordGroupID
 }
 
 func (s *SemanticSearchGraphRecord) GetVersion() optionalnullable.OptionalNullable[float64] {
@@ -535,6 +559,13 @@ func (s *SemanticSearchGraphRecord) GetLinkedRecords() []SemanticSearchLinkedRec
 		return nil
 	}
 	return s.LinkedRecords
+}
+
+func (s *SemanticSearchGraphRecord) GetHeaderDetails() []string {
+	if s == nil {
+		return nil
+	}
+	return s.HeaderDetails
 }
 
 func (s *SemanticSearchGraphRecord) GetKey() optionalnullable.OptionalNullable[string] {

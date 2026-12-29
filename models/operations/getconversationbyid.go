@@ -5,13 +5,18 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
-// GetConversationByIDSortByEnum - Field to sort messages by
+// GetConversationByIDSortByEnum - How the page's messages are ordered. `createdAt`, the default,
+// keeps the order the messages are stored in, which is the order of
+// the conversation. Their timestamps are not compared: in a private
+// copy of a shared chat, the stand-in for another person's turn
+// carries the time of the copy. `messageType` and `content` sort
+// the page by that field.
 type GetConversationByIDSortByEnum string
 
 const (
@@ -41,7 +46,10 @@ func (e *GetConversationByIDSortByEnum) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// GetConversationByIDSortOrderEnum - Sort direction
+// GetConversationByIDSortOrderEnum - Accepted, and returned in the response's `filters`, but it does not
+// change the order of the page: `createdAt` keeps the stored order
+// whichever direction is asked for, and `messageType` and `content`
+// sort ascending.
 type GetConversationByIDSortOrderEnum string
 
 const (
@@ -154,9 +162,19 @@ type GetConversationByIDRequest struct {
 	// is tolerated and truncated (5).
 	//
 	Limit *int64 `default:"20" queryParam:"style=form,explode=true,name=limit"`
-	// Field to sort messages by
+	// How the page's messages are ordered. `createdAt`, the default,
+	// keeps the order the messages are stored in, which is the order of
+	// the conversation. Their timestamps are not compared: in a private
+	// copy of a shared chat, the stand-in for another person's turn
+	// carries the time of the copy. `messageType` and `content` sort
+	// the page by that field.
+	//
 	SortBy *GetConversationByIDSortByEnum `default:"createdAt" queryParam:"style=form,explode=true,name=sortBy"`
-	// Sort direction
+	// Accepted, and returned in the response's `filters`, but it does not
+	// change the order of the page: `createdAt` keeps the stored order
+	// whichever direction is asked for, and `messageType` and `content`
+	// sort ascending.
+	//
 	SortOrder *GetConversationByIDSortOrderEnum `default:"desc" queryParam:"style=form,explode=true,name=sortOrder"`
 	// Case-insensitive match against the conversation's title and its
 	// messages' content. Applies to the conversation, not its messages:
@@ -591,6 +609,63 @@ func (m *Metadata) GetAiTransactionID() *string {
 	return m.AiTransactionID
 }
 
+// TruncatedBy - Set on an answer whose run was cut short (BUDGETEND) and answered from what it had gathered:
+// the spending limit (`budget`), the turn limit (`turns`) or the working time (`time`) ran out,
+// its steps repeated without progress (`stall`), a model provider stayed unavailable
+// (`provider`), the coding engine ended on an error of its own (`engine_error`), or a model
+// request was blocked because it looked like it carried a secret (`secret_blocked`). The web
+// app and the Slack bot show a notice with the answer.
+type TruncatedBy string
+
+const (
+	TruncatedByBudget        TruncatedBy = "budget"
+	TruncatedByTurns         TruncatedBy = "turns"
+	TruncatedByTime          TruncatedBy = "time"
+	TruncatedByStall         TruncatedBy = "stall"
+	TruncatedByProvider      TruncatedBy = "provider"
+	TruncatedByEngineError   TruncatedBy = "engine_error"
+	TruncatedBySecretBlocked TruncatedBy = "secret_blocked"
+)
+
+func (e TruncatedBy) ToPointer() *TruncatedBy {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *TruncatedBy) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "budget", "turns", "time", "stall", "provider", "engine_error", "secret_blocked":
+			return true
+		}
+	}
+	return false
+}
+
+// AnswerMatchType - Present only on an answer produced by an extension instead of the model. It is not a search answer, so clients should not show confidence or sources for it.
+type AnswerMatchType string
+
+const (
+	AnswerMatchTypeCapabilityCard AnswerMatchType = "Capability Card"
+)
+
+func (e AnswerMatchType) ToPointer() *AnswerMatchType {
+	return &e
+}
+func (e *AnswerMatchType) UnmarshalJSON(data []byte) error {
+	var v string
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	switch v {
+	case "Capability Card":
+		*e = AnswerMatchType(v)
+		return nil
+	default:
+		return fmt.Errorf("invalid value for AnswerMatchType: %v", v)
+	}
+}
+
 type Message struct {
 	ID            *string             `json:"_id,omitzero"`
 	MessageType   *MessageMessageType `json:"messageType,omitzero"`
@@ -609,9 +684,18 @@ type Message struct {
 	ReferenceData []ReferenceDatum `json:"referenceData,omitzero"`
 	// AI model configuration recorded against a conversation or message.
 	ModelInfo *components.ConversationModelInfo `json:"modelInfo,omitzero"`
-	// Rich filter state selected by the user, used for display and persistence only.
+	// Rich filter state selected by the user, for display and persistence. Of a request only
+	// `narrowed` reaches a search, beside `noSources`.
 	// This mirrors the active selection shown in the UI and is distinct from the
 	// machine-readable `filters` field used for retrieval scoping.
+	// On a saved user message it is what the request sent as `appliedFilters`, with its `recordIds` among `records`. When the
+	// request sent none, it holds the ids the turn was narrowed to in `filters`, without
+	// names, and it is absent when the request sent no `filters` either (in an agent chat:
+	// the agent's own knowledge). A list the request left out stays absent (in an agent
+	// chat: the agent's own sources of that kind, unless the scope selects record groups,
+	// folders or records: then a left-out `apps` or `kb` is none of that kind, and the
+	// lists sent are kept); an empty list stays empty (none of that kind). Its nodes may hold only `id`; such a node is accepted back on a later
+	// request.
 	//
 	AppliedFilters *components.AppliedFilters `json:"appliedFilters,omitzero"`
 	// Files uploaded for this message turn (see
@@ -623,10 +707,97 @@ type Message struct {
 	// Persisted chain-of-thought for this turn.
 	Reasoning []components.MessageReasoningTurn `json:"reasoning,omitzero"`
 	// Ordered agent-activity transcript for this turn.
-	Parts     []components.MessagePart `json:"parts,omitzero"`
-	Metadata  *Metadata                `json:"metadata,omitzero"`
-	CreatedAt *time.Time               `json:"createdAt,omitzero"`
-	UpdatedAt *time.Time               `json:"updatedAt,omitzero"`
+	Parts []components.MessagePart `json:"parts,omitzero"`
+	// Tools the agent has that the requester could not use on this turn
+	// (not set up, not signed in, or removed) and the answer needed: its
+	// run called their stubs. Absent when there were none.
+	//
+	UnavailableTools []components.UnavailableTool `json:"unavailableTools,omitzero"`
+	Metadata         *Metadata                    `json:"metadata,omitzero"`
+	CreatedAt        *time.Time                   `json:"createdAt,omitzero"`
+	UpdatedAt        *time.Time                   `json:"updatedAt,omitzero"`
+	// The run that wrote this answer (UX5), so the activity panel finds
+	// the run after a reload; on a question, the run that answers it, so
+	// its asker can still stop it after a reload. Always a run of this
+	// conversation; absent on copied messages and, in a shared chat, on
+	// another person's messages.
+	//
+	RunID *string `json:"runId,omitzero"`
+	// Present only on an `error` message: the machine code of why the answer failed. When the AI service refused with a code (an upper-case code such as `AI_MODE_AGENTS_OFF` or `AI_MODE_PLACEMENT_REFUSED`), the same request gets the same refusal, so clients should not offer to try again; `content` says what to do instead.
+	//
+	// A model call that failed has a lower-case code, among them:
+	// - `model_timeout` / `model_timeout_cpu`: the model did not start answering in time.
+	// - `answer_cut_off` / `answer_cut_off_cpu`: the model stopped mid-answer. `content` is the part it had written, not an error sentence; show it as cut off, never as a complete answer. The conversation's `failReason` holds a fixed sentence, never this text.
+	// - `model_busy` / `model_busy_cpu`: every slot of the local model stayed busy past the call's time limit.
+	// - `model_unreachable`: the connection to the model's server never opened.
+	// The `_cpu` forms are the same failures in the Private CPU mode, which is meant for evaluation; their wording points at a GPU deployment. Trying again can help with any of these.
+	//
+	ErrorCode *string `json:"errorCode,omitzero"`
+	// Set on an answer whose run was cut short (BUDGETEND) and answered from what it had gathered:
+	// the spending limit (`budget`), the turn limit (`turns`) or the working time (`time`) ran out,
+	// its steps repeated without progress (`stall`), a model provider stayed unavailable
+	// (`provider`), the coding engine ended on an error of its own (`engine_error`), or a model
+	// request was blocked because it looked like it carried a secret (`secret_blocked`). The web
+	// app and the Slack bot show a notice with the answer.
+	//
+	TruncatedBy *TruncatedBy `json:"truncatedBy,omitzero"`
+	// On a question: the caller's own user id, when they asked it. Absent on
+	// another person's question.
+	//
+	AuthorUserID *string `json:"authorUserId,omitzero"`
+	// On an answer, error or tool turn: the caller's own user id, when they
+	// asked for it. Absent on a turn another person asked for.
+	//
+	RequestedBy *string `json:"requestedBy,omitzero"`
+	// The `_id` of the question this turn answers.
+	InReplyTo *string `json:"inReplyTo,omitzero"`
+	// Opaque version of an answer's or error's stored text. It changes when
+	// the text does; compare it for equality only.
+	//
+	LabelVer *string `json:"labelVer,omitzero"`
+	// Present on an assistant message whose answer is withheld from the reader,
+	// and on the `tool_call` rows of that answer's turn.
+	// An answer is shown only while its reader can read every record it used
+	// (citations, attachments, reference data, applied filters). If any one is
+	// out of reach, the whole answer is replaced: `content` carries a short
+	// notice, and citations, attachments, reference data, follow-up questions,
+	// reasoning, tools and parts are empty. The user's own question is kept.
+	// Ask the question again to get an answer built from what the reader can
+	// read now.
+	//
+	// A token limited to some knowledge is held closer: an answer it did not
+	// ask for with that same limit is judged by every record its run read,
+	// cited or not, and one that names no source is withheld.
+	//
+	AnswerHidden *components.HiddenAnswer `json:"answerHidden,omitzero"`
+	// On another person's answer: true when its reasoning, tool steps or
+	// tool results were left out of this view. Only its asker sees them.
+	// Absent when there were none, and on the asker's own answers.
+	//
+	ActivityWithheld *bool `json:"activityWithheld,omitzero"`
+	// Set on a conversation continued privately: this message stands for
+	// another participant's turn, whose content was not copied.
+	//
+	ForeignTurn *bool `json:"foreignTurn,omitzero"`
+	// Present only on an answer produced by an extension instead of the model. It is not a search answer, so clients should not show confidence or sources for it.
+	//
+	AnswerMatchType *AnswerMatchType `json:"answerMatchType,omitzero"`
+	// Set on a message a fork copied from another conversation (either
+	// fork route). Its saved steps (`parts`) are kept, but it names none
+	// of the original's runs: their timeline, follow-ups and activity are
+	// read only through the conversation they ran in.
+	//
+	Copied *bool `json:"copied,omitzero"`
+	// Who sent the turn, when it was not the conversation's owner: a
+	// collaborator's question, and the answer their run wrote. Absent on
+	// the owner's turns. The owner reads such an answer's citations and
+	// artifacts as checked against their own access.
+	//
+	SenderID *string `json:"senderId,omitzero"`
+	// How the run that wrote this answer ended. Set on an answer from a durable run; absent on
+	// older answers.
+	//
+	RunOutcome *components.RunOutcome `json:"runOutcome,omitzero"`
 }
 
 func (m Message) MarshalJSON() ([]byte, error) {
@@ -745,6 +916,13 @@ func (m *Message) GetParts() []components.MessagePart {
 	return m.Parts
 }
 
+func (m *Message) GetUnavailableTools() []components.UnavailableTool {
+	if m == nil {
+		return nil
+	}
+	return m.UnavailableTools
+}
+
 func (m *Message) GetMetadata() *Metadata {
 	if m == nil {
 		return nil
@@ -764,6 +942,104 @@ func (m *Message) GetUpdatedAt() *time.Time {
 		return nil
 	}
 	return m.UpdatedAt
+}
+
+func (m *Message) GetRunID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.RunID
+}
+
+func (m *Message) GetErrorCode() *string {
+	if m == nil {
+		return nil
+	}
+	return m.ErrorCode
+}
+
+func (m *Message) GetTruncatedBy() *TruncatedBy {
+	if m == nil {
+		return nil
+	}
+	return m.TruncatedBy
+}
+
+func (m *Message) GetAuthorUserID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.AuthorUserID
+}
+
+func (m *Message) GetRequestedBy() *string {
+	if m == nil {
+		return nil
+	}
+	return m.RequestedBy
+}
+
+func (m *Message) GetInReplyTo() *string {
+	if m == nil {
+		return nil
+	}
+	return m.InReplyTo
+}
+
+func (m *Message) GetLabelVer() *string {
+	if m == nil {
+		return nil
+	}
+	return m.LabelVer
+}
+
+func (m *Message) GetAnswerHidden() *components.HiddenAnswer {
+	if m == nil {
+		return nil
+	}
+	return m.AnswerHidden
+}
+
+func (m *Message) GetActivityWithheld() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.ActivityWithheld
+}
+
+func (m *Message) GetForeignTurn() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.ForeignTurn
+}
+
+func (m *Message) GetAnswerMatchType() *AnswerMatchType {
+	if m == nil {
+		return nil
+	}
+	return m.AnswerMatchType
+}
+
+func (m *Message) GetCopied() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.Copied
+}
+
+func (m *Message) GetSenderID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.SenderID
+}
+
+func (m *Message) GetRunOutcome() *components.RunOutcome {
+	if m == nil {
+		return nil
+	}
+	return m.RunOutcome
 }
 
 type MessageRange struct {
@@ -883,9 +1159,33 @@ func (e *AccessAccessLevel) IsExact() bool {
 	return false
 }
 
+type GetConversationByIDRole string
+
+const (
+	GetConversationByIDRoleOwner        GetConversationByIDRole = "owner"
+	GetConversationByIDRoleCollaborator GetConversationByIDRole = "collaborator"
+	GetConversationByIDRoleViewer       GetConversationByIDRole = "viewer"
+)
+
+func (e GetConversationByIDRole) ToPointer() *GetConversationByIDRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *GetConversationByIDRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "owner", "collaborator", "viewer":
+			return true
+		}
+	}
+	return false
+}
+
 type Access struct {
-	IsOwner     *bool              `json:"isOwner,omitzero"`
-	AccessLevel *AccessAccessLevel `json:"accessLevel,omitzero"`
+	IsOwner     *bool                    `json:"isOwner,omitzero"`
+	AccessLevel *AccessAccessLevel       `json:"accessLevel,omitzero"`
+	Role        *GetConversationByIDRole `json:"role,omitzero"`
 }
 
 func (a *Access) GetIsOwner() *bool {
@@ -900,6 +1200,13 @@ func (a *Access) GetAccessLevel() *AccessAccessLevel {
 		return nil
 	}
 	return a.AccessLevel
+}
+
+func (a *Access) GetRole() *GetConversationByIDRole {
+	if a == nil {
+		return nil
+	}
+	return a.Role
 }
 
 type GetConversationByIDConversation struct {
@@ -919,7 +1226,25 @@ type GetConversationByIDConversation struct {
 	ProjectID *string `json:"projectId,omitzero"`
 	// Who in the project sees the conversation. Absent when never set.
 	ProjectVisibility *GetConversationByIDProjectVisibility `json:"projectVisibility,omitzero"`
-	// Page of messages, sliced by `pagination` and ordered by `sortingMessages`
+	// The conversation runs on the durable agent harness. A client reads
+	// which harness the chat is on from this, not from its latest answer.
+	//
+	Durable *bool `json:"durable,omitzero"`
+	// `true` on a temporary chat: it is in no list, and once it is a day old the
+	// server's clean-up deletes it, later if its files could not be deleted yet.
+	// Absent on any other conversation.
+	//
+	IsTemporary *bool `json:"isTemporary,omitzero"`
+	// Where a forked conversation was copied from. Present only on a fork.
+	//
+	ForkedFrom *components.ConversationForkOrigin `json:"forkedFrom,omitzero"`
+	// The caller's own forks of this conversation, oldest first. Absent when there are none.
+	Forks []components.ConversationFork `json:"forks,omitzero"`
+	// ADR-SCH-02: the schedule whose firing made this conversation (a classic chat turn run as the schedule's owner). Absent on every other conversation.
+	Origin *components.ConversationScheduleOrigin `json:"origin,omitzero"`
+	// Page of messages, sliced by `pagination`. In the order they are
+	// stored, unless `sortBy` names `messageType` or `content`.
+	//
 	Messages []Message `json:"messages,omitzero"`
 	// AI model configuration recorded against a conversation or message.
 	ModelInfo *components.ConversationModelInfo `json:"modelInfo,omitzero"`
@@ -933,6 +1258,15 @@ type GetConversationByIDConversation struct {
 	// conversation initiator (the only user who can share a chat).
 	//
 	SharedBy *components.ConversationSharedBy `json:"sharedBy,omitzero"`
+	// Change counter of the conversation, read before its messages. It moves on
+	// every change to the conversation or its messages, so a later read showing a
+	// higher value means something changed since this response.
+	//
+	Rev *int64 `json:"rev,omitzero"`
+	// The run still answering in this conversation, which the caller can follow; `null` when none
+	// is. Absent when the server does not run conversations as durable runs.
+	//
+	ActiveRunID optionalnullable.OptionalNullable[string] `json:"activeRunId,omitzero"`
 }
 
 func (g GetConversationByIDConversation) MarshalJSON() ([]byte, error) {
@@ -1016,6 +1350,41 @@ func (g *GetConversationByIDConversation) GetProjectVisibility() *GetConversatio
 	return g.ProjectVisibility
 }
 
+func (g *GetConversationByIDConversation) GetDurable() *bool {
+	if g == nil {
+		return nil
+	}
+	return g.Durable
+}
+
+func (g *GetConversationByIDConversation) GetIsTemporary() *bool {
+	if g == nil {
+		return nil
+	}
+	return g.IsTemporary
+}
+
+func (g *GetConversationByIDConversation) GetForkedFrom() *components.ConversationForkOrigin {
+	if g == nil {
+		return nil
+	}
+	return g.ForkedFrom
+}
+
+func (g *GetConversationByIDConversation) GetForks() []components.ConversationFork {
+	if g == nil {
+		return nil
+	}
+	return g.Forks
+}
+
+func (g *GetConversationByIDConversation) GetOrigin() *components.ConversationScheduleOrigin {
+	if g == nil {
+		return nil
+	}
+	return g.Origin
+}
+
 func (g *GetConversationByIDConversation) GetMessages() []Message {
 	if g == nil {
 		return nil
@@ -1049,6 +1418,20 @@ func (g *GetConversationByIDConversation) GetSharedBy() *components.Conversation
 		return nil
 	}
 	return g.SharedBy
+}
+
+func (g *GetConversationByIDConversation) GetRev() *int64 {
+	if g == nil {
+		return nil
+	}
+	return g.Rev
+}
+
+func (g *GetConversationByIDConversation) GetActiveRunID() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.ActiveRunID
 }
 
 type GetConversationByIDApplied struct {

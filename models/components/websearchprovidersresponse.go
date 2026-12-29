@@ -34,6 +34,10 @@ func (e *WebSearchProvidersResponseStatus) UnmarshalJSON(data []byte) error {
 type WebSearchProvidersResponse struct {
 	Status    WebSearchProvidersResponseStatus `json:"status"`
 	Providers []WebSearchProviderItem          `json:"providers"`
+	// Whether web search is enabled and a provider that can search is the default, so web search can run
+	Configured bool `json:"configured"`
+	// False when an admin switched web search off; the providers stay stored
+	Enabled *bool `json:"enabled,omitzero"`
 	// Normalized web search global settings returned by getWebSearchProviders
 	Settings WebSearchSettings `json:"settings"`
 	// Human-readable status (empty list vs populated providers)
@@ -52,6 +56,20 @@ func (w *WebSearchProvidersResponse) GetProviders() []WebSearchProviderItem {
 		return []WebSearchProviderItem{}
 	}
 	return w.Providers
+}
+
+func (w *WebSearchProvidersResponse) GetConfigured() bool {
+	if w == nil {
+		return false
+	}
+	return w.Configured
+}
+
+func (w *WebSearchProvidersResponse) GetEnabled() *bool {
+	if w == nil {
+		return nil
+	}
+	return w.Enabled
 }
 
 func (w *WebSearchProvidersResponse) GetSettings() WebSearchSettings {

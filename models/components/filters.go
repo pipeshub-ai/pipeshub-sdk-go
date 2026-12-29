@@ -6,7 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type NamedEntityKind string
@@ -480,7 +481,11 @@ func (e *EntityFilters) GetPercent() *Percent {
 	return e.Percent
 }
 
-// Filters - What retrieval is narrowed to for a turn: whole apps, and selections below app
+// Filters - `null`, for `filters` or for any source list in it, means not given: the request runs as
+// if it were left out. On an agent turn that is the agent's own knowledge of that kind.
+// An empty list keeps its meaning: none of that kind. A `null` `people` is refused.
+//
+// What retrieval is narrowed to for a turn: whole apps, and selections below app
 // level (record groups, folders, records). The keys are a union. For **org assistant**
 // chat streams, send explicit lists. For **agent** chat streams, send explicit id lists,
 // or **omit** `filters` (and `tools`) to let the service use the agent’s stored knowledge
@@ -492,9 +497,10 @@ func (e *EntityFilters) GetPercent() *Percent {
 // them. A selected node that does not exist or that the caller cannot read contributes
 // nothing; when nothing valid remains the turn searches nothing. `/search` answers 404
 // for that; a chat turn is not failed, its search simply finds nothing.
-// At most 200 ids may be sent in one request, counted across all keys, and every id must
-// be a valid UUID. A key this schema does not list is refused with 400; the message names
-// the key and lists the allowed ones. A value of the wrong type is refused with 400 too.
+// At most 200 ids may be sent in one request, counted across the id lists above (`people`
+// has its own limits and does not count), and every id in the lists above must be a valid UUID.
+// A key this schema does not list is refused with 400; the message names the key and lists
+// the allowed ones. A value of the wrong type is refused with 400 too.
 //
 // A selection that covers more than the configured number of nodes (50,000 by default),
 // or that touches a source still being prepared for folder-level search, is refused:
@@ -506,25 +512,25 @@ type Filters struct {
 	// Whole apps: connector instance ids and collection (knowledge base) ids.
 	// Each element must be a valid UUID.
 	//
-	Apps []string `json:"apps,omitzero"`
+	Apps optionalnullable.OptionalNullable[[]string] `json:"apps,omitzero"`
 	// Older name for collection ids; treated the same as `apps`.
 	// Each element must be a valid UUID.
 	//
-	Kb []string `json:"kb,omitzero"`
+	Kb optionalnullable.OptionalNullable[[]string] `json:"kb,omitzero"`
 	// Record group ids (a drive, a space, a project). Each selects the group, the
 	// groups nested in it and every record that belongs to them.
 	// Each element must be a valid UUID.
 	//
-	RecordGroups []string `json:"recordGroups,omitzero"`
+	RecordGroups optionalnullable.OptionalNullable[[]string] `json:"recordGroups,omitzero"`
 	// Folder or record ids. Each selects the node and everything under it
 	// (child items and attachments).
 	// Each element must be a valid UUID.
 	//
-	Records []string `json:"records,omitzero"`
+	Records optionalnullable.OptionalNullable[[]string] `json:"records,omitzero"`
 	// Record ids selected alone, without what is under them.
 	// Each element must be a valid UUID.
 	//
-	RecordsExact []string `json:"recordsExact,omitzero"`
+	RecordsExact optionalnullable.OptionalNullable[[]string] `json:"recordsExact,omitzero"`
 	// **Experimental** named-entity constraints (Labs flag `ENABLE_NAMED_ENTITY_EXTRACTION`, or `HIGH_ACCURACY_MODE`).
 	// Every constraint must hold for the same record: an amount and a date match a record
 	// that mentions both, not one entity that is both. `name`/`entityIds` match entity nodes;
@@ -542,6 +548,15 @@ type Filters struct {
 	// the filter could not be applied.
 	//
 	EntityFilters *EntityFilters `json:"entityFilters,omitzero"`
+	// **Experimental.** Narrows results to records linked to the people named, by the role
+	// each clause lists. A record must satisfy every clause (AND across clauses); inside a
+	// clause it matches by any of the roles to any of the people (OR). Send 1 to 5 clauses.
+	// The `ids` and `emails` of every clause count toward the 200-id limit of the request.
+	// An empty array, an empty clause, an unknown role or a value over a limit is refused
+	// with 400 and names the field. The server sorts and de-duplicates each clause's lists
+	// and lower-cases emails.
+	//
+	People []PeopleFilterClause `json:"people,omitzero"`
 }
 
 func (f Filters) MarshalJSON() ([]byte, error) {
@@ -555,35 +570,35 @@ func (f *Filters) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func (f *Filters) GetApps() []string {
+func (f *Filters) GetApps() optionalnullable.OptionalNullable[[]string] {
 	if f == nil {
 		return nil
 	}
 	return f.Apps
 }
 
-func (f *Filters) GetKb() []string {
+func (f *Filters) GetKb() optionalnullable.OptionalNullable[[]string] {
 	if f == nil {
 		return nil
 	}
 	return f.Kb
 }
 
-func (f *Filters) GetRecordGroups() []string {
+func (f *Filters) GetRecordGroups() optionalnullable.OptionalNullable[[]string] {
 	if f == nil {
 		return nil
 	}
 	return f.RecordGroups
 }
 
-func (f *Filters) GetRecords() []string {
+func (f *Filters) GetRecords() optionalnullable.OptionalNullable[[]string] {
 	if f == nil {
 		return nil
 	}
 	return f.Records
 }
 
-func (f *Filters) GetRecordsExact() []string {
+func (f *Filters) GetRecordsExact() optionalnullable.OptionalNullable[[]string] {
 	if f == nil {
 		return nil
 	}
@@ -595,4 +610,11 @@ func (f *Filters) GetEntityFilters() *EntityFilters {
 		return nil
 	}
 	return f.EntityFilters
+}
+
+func (f *Filters) GetPeople() []PeopleFilterClause {
+	if f == nil {
+		return nil
+	}
+	return f.People
 }

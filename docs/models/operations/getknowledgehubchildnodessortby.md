@@ -1,6 +1,7 @@
 # GetKnowledgeHubChildNodesSortBy
 
 Field to sort results by. Omitted → default `updatedAt`.
+`type` and `origin` list by name where the graph store keeps no such order.
 Any other value is answered `400` ("Invalid sort_by: ...").
 
 
@@ -8,7 +9,7 @@ Any other value is answered `400` ("Invalid sort_by: ...").
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 )
 
 value := operations.GetKnowledgeHubChildNodesSortByName
@@ -24,3 +25,4 @@ value := operations.GetKnowledgeHubChildNodesSortByName
 | `GetKnowledgeHubChildNodesSortByUpdatedAt` | updatedAt                                  |
 | `GetKnowledgeHubChildNodesSortBySize`      | size                                       |
 | `GetKnowledgeHubChildNodesSortByType`      | type                                       |
+| `GetKnowledgeHubChildNodesSortByOrigin`    | origin                                     |

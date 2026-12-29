@@ -4,13 +4,15 @@ package apierrors
 
 import (
 	"encoding/json"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 )
 
-// ServiceUnavailableError - The database could not give this listing the memory it needs right now, because other requests were using
-// it (nothing is wrong with the request). Retry after `Retry-After` seconds; the web app retries by itself.
-// The body is the gateway's own busy message, not the service's wording.
+// ServiceUnavailableError - The database could not answer this listing right now (nothing is wrong with the request): other requests
+// were using the memory it needs, or the graph store lost its connection, timed out or is restarting. Retry
+// after `Retry-After` seconds; the web app retries by itself. The body is the gateway's own busy message, or
+// "We couldn't reach PipesHub's database just now. Please try again in a few seconds." when the store could
+// not be reached.
 type ServiceUnavailableError struct {
 	Error_   operations.GetKnowledgeHubRootNodesServiceUnavailableError `json:"error"`
 	HTTPMeta components.HTTPMetadata                                    `json:"-"`
@@ -23,7 +25,7 @@ func (e *ServiceUnavailableError) Error() string {
 	return string(data)
 }
 
-// GetKnowledgeHubRootNodesUnprocessableEntityError - Either of:
+// UnprocessableEntityError - Either of:
 //   - A typed query parameter could not be read: `page` or `limit` is not an
 //     integer or is out of range (`page` below 1, `limit` outside 1-200),
 //     `onlyContainers` or `flattened` is not a boolean, or `page`/`limit` was
@@ -35,14 +37,14 @@ func (e *ServiceUnavailableError) Error() string {
 //     which keeps only matching records in memory. Choosing a connector, or a filter that keeps most records (such as
 //     `nodeTypes`), does not help. Sorting by name with no filters is served from stored visibility where the
 //     connector allows it and is not affected.
-type GetKnowledgeHubRootNodesUnprocessableEntityError struct {
+type UnprocessableEntityError struct {
 	Error_   operations.GetKnowledgeHubRootNodesUnprocessableEntityError `json:"error"`
 	HTTPMeta components.HTTPMetadata                                     `json:"-"`
 }
 
-var _ error = &GetKnowledgeHubRootNodesUnprocessableEntityError{}
+var _ error = &UnprocessableEntityError{}
 
-func (e *GetKnowledgeHubRootNodesUnprocessableEntityError) Error() string {
+func (e *UnprocessableEntityError) Error() string {
 	data, _ := json.Marshal(e)
 	return string(data)
 }

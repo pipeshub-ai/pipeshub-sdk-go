@@ -28,10 +28,12 @@ OpenID Connect 1.0 endpoints for identity federation and discovery.
 OpenID Connect UserInfo Endpoint.
 
 Returns claims about the authenticated user. Requires a valid access token
-with the `openid` scope.
+with the `openid` scope. A token issued for the MCP endpoint (`resource` =
+`{issuer}/mcp`, RFC 8707) is accepted here when it carries `openid`, so an MCP client
+such as ChatGPT can read who signed in; a token for any other audience is refused.
 
 **Available Claims:**
-- `user_id` - User identifier
+- `sub`, `user_id` - User identifier (the same value)
 - `name`, `given_name`, `family_name` - Name claims (with `profile` scope)
 - `email`, `email_verified` - Email claims (with `email` scope)
 
@@ -50,8 +52,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -92,4 +94,5 @@ func main() {
 | apierrors.ErrorResponse                    | 400                                        | application/json                           |
 | apierrors.OAuthBearerTokenError            | 401, 403                                   | application/json                           |
 | apierrors.OauthUserInfoInternalServerError | 500                                        | application/json                           |
+| apierrors.OAuthErrorResponse               | 503                                        | application/json                           |
 | apierrors.APIError                         | 4XX, 5XX                                   | \*/\*                                      |

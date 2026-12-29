@@ -5,8 +5,8 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // AgentCreateRequestDefaultReasoningEffort - Agent-level reasoning effort used when a chat request omits its own.
@@ -113,6 +113,40 @@ type AgentCreateRequest struct {
 	// profile data.
 	//
 	SendUserContext *bool `default:"true" json:"sendUserContext"`
+	// Makes the agent run on an engine with this narrowing of the org's
+	// engine profile (absent or null: the agent's own loop). Checked on
+	// write: an invalid narrowing is refused 400 `ENGINE_PROFILE_INVALID`,
+	// one that asks for more than the org's ceiling 400
+	// `ENGINE_PROFILE_WIDENING` naming the dimension, and an unreadable
+	// ceiling 503. Every run checks it again at admission, and a run whose
+	// engine has no image the sandbox broker can find or pull is refused 409
+	// `AGENT_HARNESS_ENGINE_UNAVAILABLE`.
+	//
+	EngineProfile optionalnullable.OptionalNullable[AgentEngineProfile] `json:"engineProfile,omitzero"`
+	// The organization cloud account (`cloud/<id>`) the agent's engine runs
+	// use; only on an agent whose `engineProfile` admits `org_cloud`
+	// (otherwise 400 `MODEL_ACCOUNT_INVALID`).
+	//
+	ModelAccountID optionalnullable.OptionalNullable[string] `json:"modelAccountId,omitzero"`
+	// The model each sub-agent role calls (MA1), by role key (`^[a-z0-9][a-z0-9_.-]{0,63}$`). A spawn is looked
+	// up under the domain agent it runs as, then its role, then `default`; a role without an entry calls its
+	// parent's model. Each entry must be a configured LLM (otherwise 400). An empty object clears them.
+	//
+	RoleModels map[string]AgentRoleModels `json:"roleModels,omitzero"`
+	// WP-31 D: the agent's own run gates ("Safety and checks" in its builder), held to every run of it and versioned
+	// with it. `planApproval` and `verify` as a turn's `TurnRunGates` take them; a dry run is a per-turn choice and
+	// is refused here (400 `GATES_DRY_RUN`), as is any other value that does not read as gates (400
+	// `GATES_INVALID`). Admission merges them with a turn's own: a gate only narrows, so a turn can add one but
+	// never drop the agent's. An agent with gates is not run on today's loop (409 `HTTP_AGENT_HARNESS_GATES_NEED_RUNTIME`). An empty
+	// object or null clears them.
+	//
+	Gates optionalnullable.OptionalNullable[AgentRunGates] `json:"gates,omitzero"`
+	// C20.18: what the agent's workspace needs before an engine run starts (the builder's Environment section):
+	// setup steps and settings, or a repository's devcontainer.json. Stored with the agent and versioned with it;
+	// `{}` or null clears it. Checked by the agents module on write: a value that does not read as an environment,
+	// a setting that looks like a secret or one PipesHub sets itself is refused 400 `ENVIRONMENT_INVALID`.
+	//
+	Environment optionalnullable.OptionalNullable[map[string]any] `json:"environment,omitzero"`
 }
 
 func (a AgentCreateRequest) MarshalJSON() ([]byte, error) {
@@ -250,4 +284,39 @@ func (a *AgentCreateRequest) GetSendUserContext() *bool {
 		return nil
 	}
 	return a.SendUserContext
+}
+
+func (a *AgentCreateRequest) GetEngineProfile() optionalnullable.OptionalNullable[AgentEngineProfile] {
+	if a == nil {
+		return nil
+	}
+	return a.EngineProfile
+}
+
+func (a *AgentCreateRequest) GetModelAccountID() optionalnullable.OptionalNullable[string] {
+	if a == nil {
+		return nil
+	}
+	return a.ModelAccountID
+}
+
+func (a *AgentCreateRequest) GetRoleModels() map[string]AgentRoleModels {
+	if a == nil {
+		return nil
+	}
+	return a.RoleModels
+}
+
+func (a *AgentCreateRequest) GetGates() optionalnullable.OptionalNullable[AgentRunGates] {
+	if a == nil {
+		return nil
+	}
+	return a.Gates
+}
+
+func (a *AgentCreateRequest) GetEnvironment() optionalnullable.OptionalNullable[map[string]any] {
+	if a == nil {
+		return nil
+	}
+	return a.Environment
 }

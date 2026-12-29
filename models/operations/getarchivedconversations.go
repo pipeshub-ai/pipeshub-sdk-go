@@ -5,9 +5,9 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -114,9 +114,11 @@ type GetArchivedConversationsRequest struct {
 	SortBy *GetArchivedConversationsSortByEnum `default:"lastActivityAt" queryParam:"style=form,explode=true,name=sortBy"`
 	// Sort direction
 	SortOrder *GetArchivedConversationsSortOrderEnum `default:"desc" queryParam:"style=form,explode=true,name=sortOrder"`
-	// Case-insensitive substring match against title and message content
-	// (max 1000 chars). A value holding markup is refused by the
-	// controller with `400 HTTP_BAD_REQUEST`.
+	// Case-insensitive substring match (max 1000 chars) against the title,
+	// and against message content only in the caller's own conversations:
+	// their own questions and answers, never tool output. A conversation
+	// shared with the caller matches by title alone. A value holding
+	// markup is refused by the controller with `400 HTTP_BAD_REQUEST`.
 	//
 	Search *string `queryParam:"style=form,explode=true,name=search"`
 	// When set, filters by `isShared`. Accepts exactly `true`, `false`,
@@ -133,7 +135,9 @@ type GetArchivedConversationsRequest struct {
 	// is refused.
 	//
 	EndDate *time.Time `queryParam:"style=form,explode=true,name=endDate"`
-	// Restrict results to a single conversation by identifier
+	// Restrict results to a single conversation by identifier. With `search`, that
+	// conversation is listed when it matches.
+	//
 	ConversationID *string `queryParam:"style=form,explode=true,name=conversationId"`
 }
 
@@ -468,6 +472,32 @@ func (e *GetArchivedConversationsAccessLevel) IsExact() bool {
 	return false
 }
 
+// ConversationRole - Computed per request. The requester's role: `owner`; a `write`
+// share is `collaborator`, a `read` share (or no share, such as a
+// project member) is `viewer`.
+type ConversationRole string
+
+const (
+	ConversationRoleOwner        ConversationRole = "owner"
+	ConversationRoleCollaborator ConversationRole = "collaborator"
+	ConversationRoleViewer       ConversationRole = "viewer"
+)
+
+func (e ConversationRole) ToPointer() *ConversationRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *ConversationRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "owner", "collaborator", "viewer":
+			return true
+		}
+	}
+	return false
+}
+
 // GetArchivedConversationsProjectVisibility - Only meaningful when `projectId` is set. `private` (default)
 // keeps the conversation visible to its owner only; `project`
 // exposes it to every member of the linked project. See
@@ -546,6 +576,8 @@ type GetArchivedConversationsConversation struct {
 	ConversationErrors []GetArchivedConversationsConversationError `json:"conversationErrors,omitzero"`
 	// Free-form metadata attached to the conversation.
 	Metadata map[string]any `json:"metadata,omitzero"`
+	// The conversation's change counter; it goes up each time the conversation changes.
+	Rev *int64 `json:"rev,omitzero"`
 	// Unix timestamp of last activity
 	LastActivityAt *int64     `json:"lastActivityAt,omitzero"`
 	CreatedAt      *time.Time `json:"createdAt,omitzero"`
@@ -558,6 +590,11 @@ type GetArchivedConversationsConversation struct {
 	// their entry in `sharedWith`, or `read` by default.
 	//
 	AccessLevel *GetArchivedConversationsAccessLevel `json:"accessLevel,omitzero"`
+	// Computed per request. The requester's role: `owner`; a `write`
+	// share is `collaborator`, a `read` share (or no share, such as a
+	// project member) is `viewer`.
+	//
+	Role *ConversationRole `json:"role,omitzero"`
 	// The project this conversation is linked to, if any. Set via
 	// `PUT /conversations/{conversationId}/project` or at creation
 	// time; absent on conversations that were never linked.
@@ -569,6 +606,11 @@ type GetArchivedConversationsConversation struct {
 	// `PATCH /conversations/{conversationId}/project-visibility`.
 	//
 	ProjectVisibility optionalnullable.OptionalNullable[GetArchivedConversationsProjectVisibility] `json:"projectVisibility,omitzero"`
+	// The conversation runs on the durable agent harness (returned by
+	// the conversation detail reads). A client reads which harness the
+	// chat is on from this, not from its latest answer.
+	//
+	Durable *bool `json:"durable,omitzero"`
 	// Present on conversations the caller received via share. Identifies the
 	// conversation initiator (the only user who can share a chat).
 	//
@@ -720,6 +762,13 @@ func (g *GetArchivedConversationsConversation) GetMetadata() map[string]any {
 	return g.Metadata
 }
 
+func (g *GetArchivedConversationsConversation) GetRev() *int64 {
+	if g == nil {
+		return nil
+	}
+	return g.Rev
+}
+
 func (g *GetArchivedConversationsConversation) GetLastActivityAt() *int64 {
 	if g == nil {
 		return nil
@@ -755,6 +804,13 @@ func (g *GetArchivedConversationsConversation) GetAccessLevel() *GetArchivedConv
 	return g.AccessLevel
 }
 
+func (g *GetArchivedConversationsConversation) GetRole() *ConversationRole {
+	if g == nil {
+		return nil
+	}
+	return g.Role
+}
+
 func (g *GetArchivedConversationsConversation) GetProjectID() optionalnullable.OptionalNullable[string] {
 	if g == nil {
 		return nil
@@ -767,6 +823,13 @@ func (g *GetArchivedConversationsConversation) GetProjectVisibility() optionalnu
 		return nil
 	}
 	return g.ProjectVisibility
+}
+
+func (g *GetArchivedConversationsConversation) GetDurable() *bool {
+	if g == nil {
+		return nil
+	}
+	return g.Durable
 }
 
 func (g *GetArchivedConversationsConversation) GetSharedBy() *components.ConversationSharedBy {

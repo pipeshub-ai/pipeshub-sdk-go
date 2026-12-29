@@ -36,6 +36,12 @@ type Deleted struct {
 	Tools     int64 `json:"tools"`
 	Knowledge int64 `json:"knowledge"`
 	Edges     int64 `json:"edges"`
+	// How many of the agent's own toolset sign-ins were removed. Always 0 unless it is a service-account agent; absent when removing them failed.
+	ToolsetCredentials *int64 `json:"toolsetCredentials,omitzero"`
+	// The same count for MCP servers.
+	McpCredentials *int64 `json:"mcpCredentials,omitzero"`
+	// The same count for API toolsets.
+	APIToolsetCredentials *int64 `json:"apiToolsetCredentials,omitzero"`
 }
 
 func (d *Deleted) GetAgents() int64 {
@@ -71,6 +77,27 @@ func (d *Deleted) GetEdges() int64 {
 		return 0
 	}
 	return d.Edges
+}
+
+func (d *Deleted) GetToolsetCredentials() *int64 {
+	if d == nil {
+		return nil
+	}
+	return d.ToolsetCredentials
+}
+
+func (d *Deleted) GetMcpCredentials() *int64 {
+	if d == nil {
+		return nil
+	}
+	return d.McpCredentials
+}
+
+func (d *Deleted) GetAPIToolsetCredentials() *int64 {
+	if d == nil {
+		return nil
+	}
+	return d.APIToolsetCredentials
 }
 
 type AgentDeleteResponse struct {

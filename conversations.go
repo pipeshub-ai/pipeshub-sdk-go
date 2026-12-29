@@ -6,14 +6,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 	"net/http"
 	"net/url"
 )
@@ -52,9 +52,21 @@ func newConversations(rootSDK *Pipeshub, sdkConfig config.SDKConfiguration, hook
 // Every failure after step 1 is persisted: the conversation ends with
 // status `Failed`, a `failReason`, and an `error` message, and the
 // response carries `X-Conversation-Id` so the caller can fetch it.
-// A 4xx from the AI backend (for example no model configured) keeps
-// its status and user-facing message; other failures return 500 with
-// a generic message.
+// A run that ends on an error answer (the model provider failed
+// partway, or the run's spending limit stopped it) is saved exactly as
+// the streaming route saves it, and is answered with that error's
+// status, not a success: 400, 403 (no access
+// to the selected model), 409 (a tool action needs an admin to
+// reconcile it), 413, 422, 424, 429, 502 or 504. A 4xx carries the
+// answer's words; a 5xx carries a generic message unless the words
+// are on PipesHub's reader-safety allowlist (messages written for the
+// reader), and the answer's words stay in the saved conversation. The scoped-token
+// `/conversations/internal/` twin shares this handler and answers
+// the same way. Any other 4xx from the AI backend (for example no model
+// configured) keeps its status and user-facing message; any other 5xx
+// is a 502 (501, 503 and 504 kept) with a generic message. A successful
+// AI-service response with no answer, or an answer that could not be
+// saved, is a 500.
 //
 // The response arrives only when the whole answer is ready, which can
 // take minutes for agent runs. Allow a generous client and proxy
@@ -291,6 +303,10 @@ func (s *Conversations) CreateConversation(ctx context.Context, request componen
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
+	case httpRes.StatusCode == 413:
+		fallthrough
+	case httpRes.StatusCode == 422:
+		fallthrough
 	case httpRes.StatusCode == 424:
 		res.Headers = httpRes.Header
 
@@ -318,18 +334,36 @@ func (s *Conversations) CreateConversation(ctx context.Context, request componen
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 413:
-		fallthrough
-	case httpRes.StatusCode == 422:
-		fallthrough
 	case httpRes.StatusCode == 429:
 		res.Headers = httpRes.Header
-		rawBody, err := utils.ConsumeRawBody(httpRes)
-		if err != nil {
-			return nil, err
+
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.CreateConversationTooManyRequests
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 502:
 		fallthrough
 	case httpRes.StatusCode == 503:
 		fallthrough
@@ -401,7 +435,8 @@ func (s *Conversations) CreateConversation(ctx context.Context, request componen
 //  3. AI-backend events stream through (token chunks, tool calls,
 //     status, etc.).
 //  4. On success a single root `RUN_FINISHED` event is emitted carrying
-//     the full persisted conversation in `result`.
+//     the persisted conversation in `result`; the `frame` query
+//     parameter says which of its rows.
 //  5. On failure a root `RUN_ERROR` event is emitted and the
 //     conversation is marked FAILED before the stream closes.
 //
@@ -420,8 +455,24 @@ func (s *Conversations) CreateConversation(ctx context.Context, request componen
 // invoke for this turn. Outside agent modes the `tools` field is
 // ignored.
 //
+// **Routing (one request)**
+//
+// The server decides whether the durable agent harness or today's
+// loop answers this turn, from the organization's rollout, the chat
+// mode and the conversation's own record (a project's conversation
+// stays on today's loop). Either way the answer streams on this
+// response. On the durable harness, the first `conversation_created`
+// frame also carries `runId`, and each frame an SSE `id`: a client
+// whose connection drops follows the same run with
+// `GET .../runs/{runId}/stream` and `Last-Event-ID`.
+//
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
-func (s *Conversations) StreamChat(ctx context.Context, request components.ConversationStreamRequest, opts ...operations.Option) (*operations.StreamChatResponse, error) {
+func (s *Conversations) StreamChat(ctx context.Context, body components.ConversationStreamRequest, idempotencyKey *string, opts ...operations.Option) (*operations.StreamChatResponse, error) {
+	request := operations.StreamChatRequest{
+		IdempotencyKey: idempotencyKey,
+		Body:           body,
+	}
+
 	o := operations.Options{}
 	supportedOptions := []string{
 		operations.SupportedOptionRetries,
@@ -454,7 +505,7 @@ func (s *Conversations) StreamChat(ctx context.Context, request components.Conve
 		OAuth2Scopes:     []string{"conversation:chat"},
 		SecuritySource:   s.sdkConfiguration.Security,
 	}
-	bodyReader, reqContentType, err := utils.SerializeRequestBody(ctx, request, false, false, "Request", "json", `request:"mediaType=application/json"`)
+	bodyReader, reqContentType, err := utils.SerializeRequestBody(ctx, request, false, false, "Body", "json", `request:"mediaType=application/json"`)
 	if err != nil {
 		return nil, err
 	}
@@ -486,6 +537,8 @@ func (s *Conversations) StreamChat(ctx context.Context, request components.Conve
 	if reqContentType != "" {
 		req.Header.Set("Content-Type", reqContentType)
 	}
+
+	utils.PopulateHeaders(ctx, req, request, nil)
 
 	if err := utils.PopulateSecurity(ctx, req, s.sdkConfiguration.Security, "BearerAuth", "Oauth2"); err != nil {
 		return nil, err
@@ -622,6 +675,8 @@ func (s *Conversations) StreamChat(ctx context.Context, request components.Conve
 	case httpRes.StatusCode == 404:
 		fallthrough
 	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -647,6 +702,8 @@ func (s *Conversations) StreamChat(ctx context.Context, request components.Conve
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -705,6 +762,12 @@ func (s *Conversations) StreamChat(ctx context.Context, request components.Conve
 // `shared` — conversations where you have recipient access
 // (`isShared` and your user appears in `sharedWith`), without the owner-only branch.
 // Defaults to `owned` when omitted. Each call returns one list; call twice if you need both.
+//
+// With `source=shared` and neither `search` nor `projectId`, chats in a project you can open are
+// left out, including one shared with you by name (`conversationId` alone does not bring it back):
+// `GET /projects/{projectId}/conversations` lists those. A chat shared with you by name in a
+// project you cannot open is listed here. With `search` or `projectId`, or while Projects is
+// turned off, nothing is left out and the list also includes chats shared to a project you can open.
 //
 // **Filtering:**
 //
@@ -992,7 +1055,8 @@ func (s *Conversations) GetAllConversations(ctx context.Context, request operati
 // This endpoint returns only conversations where `isArchived: true` and `archivedBy`
 // is set. Results include conversations the caller owns and those shared with them
 // (`isShared` and the caller listed in `sharedWith`). Deleted and agent
-// conversations are never listed. Each item carries its `messages`.
+// conversations are never listed. Each item carries its `messages`. On rows
+// the caller does not own, `sharedWith` is left out.
 //
 // **Filtering and sorting:**
 //
@@ -1276,9 +1340,12 @@ func (s *Conversations) GetArchivedConversations(ctx context.Context, request op
 //
 // **Overview:**
 //
-// Performs a case-insensitive substring match against conversation titles and message content
-// across both assistant (`Conversation`) and agent (`AgentConversation`) archived collections.
+// Performs a case-insensitive substring match against conversation titles, and against message
+// content only in the caller's own conversations (their own questions and answers, never tool
+// output), across both assistant (`Conversation`) and agent (`AgentConversation`) archived
+// collections. A conversation shared with the caller matches by title alone.
 // Results are merged server-side and sorted by `lastActivityAt` descending.
+// On rows the caller does not own, `sharedWith` is left out.
 //
 // **Search parameter:**
 //
@@ -1582,10 +1649,11 @@ func (s *Conversations) SearchArchivedConversations(ctx context.Context, search 
 //
 // For conversations with many messages, use pagination parameters:
 //
-// - `page`: Page number (default: 1)
-// - `limit`: Messages per page (default: 20)
-// - `sortBy`: Sort field (default: createdAt)
-// - `sortOrder`: 'asc' or 'desc' (default: desc)
+//   - `page`: Page number (default: 1)
+//   - `limit`: Messages per page (default: 20)
+//   - `sortBy`: `createdAt` (default) keeps the order the messages are
+//     stored in; `messageType` or `content` sorts the page by that field
+//   - `sortOrder`: accepted, but it does not reorder the page
 //
 // **Access Control:**
 //
@@ -1863,16 +1931,17 @@ func (s *Conversations) GetConversationByID(ctx context.Context, request operati
 //
 // **Overview:**
 //
-// Performs a soft delete by setting `isDeleted: true`. The conversation is
-// removed from listings but preserved in the database. All citations
-// referenced by messages in the conversation are also soft-deleted.
+// Marks the conversation deleted (`isDeleted: true`) and, in the same
+// transaction, schedules the erasure of everything stored for it: its
+// running tasks are cancelled, then its messages, citations, artifacts
+// and their files, workspace data and run journal content are erased
+// within minutes. Nothing can be restored. The response is unchanged.
 //
 // **Permissions:**
 //
-// Only the conversation's owner can delete it. The lookup also allows a
-// user the conversation is shared with at `write` access, but it
-// requires the caller to be the owner as well, so such a user is
-// answered `404`.
+// Only the conversation's owner (its initiator) can delete it. A share
+// never grants deletion, whatever its `accessLevel`; anyone else gets
+// `404` (`CONVERSATION_NOT_FOUND`).
 //
 // **Artifacts:** before the conversation is marked deleted, every artifact
 // the caller created in it is deleted for good (every version and stored
@@ -2097,6 +2166,241 @@ func (s *Conversations) DeleteConversationByID(ctx context.Context, conversation
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 502:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode >= 400 && httpRes.StatusCode < 500:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
+	case httpRes.StatusCode >= 500 && httpRes.StatusCode < 600:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
+	default:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("unknown status code returned", httpRes.StatusCode, string(rawBody), httpRes)
+	}
+
+	return res, nil
+
+}
+
+// PurgeTemporaryConversation - Purge a temporary conversation
+// Hard-deletes a temporary chat the caller owns: the session, its
+// messages, its citations, its artifacts and the files its messages
+// carry. A file that another conversation, not deleted, still carries
+// stays, and so does one that cannot be shown to be the caller's upload. A file uploaded
+// but never sent is removed by a separate clean-up. A normal
+// conversation answers `400`. Used when the user leaves a temporary
+// chat. The request asks for an answer still being written to stop and
+// waits a few seconds for it to end; if it does not, the chat is
+// deleted all the same. It stops the answer to the last question, not
+// an answer being regenerated: cancel that run before this request.
+// If deleting a file fails, the
+// request fails and the chat stays, so it can be sent again; a sweeper
+// also deletes the chat after `expiresAt`, and tries again while a file
+// fails.
+//
+// If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
+func (s *Conversations) PurgeTemporaryConversation(ctx context.Context, conversationID string, opts ...operations.Option) (*operations.PurgeTemporaryConversationResponse, error) {
+	request := operations.PurgeTemporaryConversationRequest{
+		ConversationID: conversationID,
+	}
+
+	o := operations.Options{}
+	supportedOptions := []string{
+		operations.SupportedOptionRetries,
+		operations.SupportedOptionTimeout,
+	}
+
+	for _, opt := range opts {
+		if err := opt(&o, supportedOptions...); err != nil {
+			return nil, fmt.Errorf("error applying option: %w", err)
+		}
+	}
+
+	var baseURL string
+	if o.ServerURL == nil {
+		baseURL = utils.ReplaceParameters(s.sdkConfiguration.GetServerDetails())
+	} else {
+		baseURL = *o.ServerURL
+	}
+	opURL, err := utils.GenerateURL(ctx, baseURL, "/conversations/{conversationId}/temporary", request, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error generating URL: %w", err)
+	}
+
+	hookCtx := hooks.HookContext{
+		SDK:              s.rootSDK,
+		SDKConfiguration: s.sdkConfiguration,
+		BaseURL:          baseURL,
+		Context:          ctx,
+		OperationID:      "purgeTemporaryConversation",
+		OAuth2Scopes:     []string{"conversation:write"},
+		SecuritySource:   s.sdkConfiguration.Security,
+	}
+
+	timeout := o.Timeout
+	if timeout == nil {
+		timeout = s.sdkConfiguration.Timeout
+	}
+
+	if timeout != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, *timeout)
+		defer cancel()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "DELETE", opURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", s.sdkConfiguration.UserAgent)
+
+	if err := utils.PopulateSecurity(ctx, req, s.sdkConfiguration.Security, "BearerAuth", "Oauth2"); err != nil {
+		return nil, err
+	}
+
+	for k, v := range o.SetHeaders {
+		req.Header.Set(k, v)
+	}
+
+	globalRetryConfig := s.sdkConfiguration.RetryConfig
+	retryConfig := o.Retries
+	if retryConfig == nil {
+		if globalRetryConfig != nil {
+			retryConfig = globalRetryConfig
+		}
+	}
+
+	var httpRes *http.Response
+	if retryConfig != nil {
+		httpRes, err = utils.Retry(ctx, utils.Retries{
+			Config: retryConfig,
+			StatusCodes: []string{
+				"429",
+				"500",
+				"502",
+				"503",
+				"504",
+			},
+		}, func() (*http.Response, error) {
+			if req.Body != nil && req.Body != http.NoBody && req.GetBody != nil {
+				copyBody, err := req.GetBody()
+
+				if err != nil {
+					return nil, err
+				}
+
+				req.Body = copyBody
+			}
+
+			req, err = s.hooks.BeforeRequest(hooks.BeforeRequestContext{HookContext: hookCtx}, req)
+			if err != nil {
+				if retry.IsPermanentError(err) || retry.IsTemporaryError(err) {
+					return nil, err
+				}
+
+				return nil, retry.Permanent(err)
+			}
+
+			httpRes, err := s.sdkConfiguration.Client.Do(req)
+			if err != nil || httpRes == nil {
+				if err != nil {
+					err = fmt.Errorf("error sending request: %w", err)
+				} else {
+					err = fmt.Errorf("error sending request: no response")
+				}
+
+				_, err = s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, nil, err)
+			}
+			return httpRes, err
+		})
+
+		if err != nil {
+			return nil, err
+		} else {
+			httpRes, err = s.hooks.AfterSuccess(hooks.AfterSuccessContext{HookContext: hookCtx}, httpRes)
+			if err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		req, err = s.hooks.BeforeRequest(hooks.BeforeRequestContext{HookContext: hookCtx}, req)
+		if err != nil {
+			return nil, err
+		}
+
+		httpRes, err = s.sdkConfiguration.Client.Do(req)
+		if err != nil || httpRes == nil {
+			if err != nil {
+				err = fmt.Errorf("error sending request: %w", err)
+			} else {
+				err = fmt.Errorf("error sending request: no response")
+			}
+
+			_, err = s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, nil, err)
+			return nil, err
+		} else if utils.MatchStatusCodes([]string{"4XX", "5XX"}, httpRes.StatusCode) {
+			_httpRes, err := s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, httpRes, nil)
+			if err != nil {
+				return nil, err
+			} else if _httpRes != nil {
+				httpRes = _httpRes
+			}
+		} else {
+			httpRes, err = s.hooks.AfterSuccess(hooks.AfterSuccessContext{HookContext: hookCtx}, httpRes)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	res := &operations.PurgeTemporaryConversationResponse{
+		HTTPMeta: components.HTTPMetadata{
+			Request:  req,
+			Response: httpRes,
+		},
+	}
+
+	switch {
+	case httpRes.StatusCode == 204:
+		utils.DrainBody(httpRes)
+	case httpRes.StatusCode == 400:
+		fallthrough
+	case httpRes.StatusCode == 404:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -2166,9 +2470,21 @@ func (s *Conversations) DeleteConversationByID(ctx context.Context, conversation
 // Every failure after step 1 is persisted: the conversation ends with
 // status `Failed`, a `failReason`, and an `error` message, and the
 // response carries `X-Conversation-Id` so the caller can fetch it.
-// A 4xx from the AI backend (for example no model configured) keeps
-// its status and user-facing message; other failures return 500 with
-// a generic message.
+// A run that ends on an error answer (the model provider failed
+// partway, or the run's spending limit stopped it) is saved exactly as
+// the streaming route saves it, and is answered with that error's
+// status, not a success: 400, 403 (no access
+// to the selected model), 409 (a tool action needs an admin to
+// reconcile it), 413, 422, 424, 429, 502 or 504. A 4xx carries the
+// answer's words; a 5xx carries a generic message unless the words
+// are on PipesHub's reader-safety allowlist (messages written for the
+// reader), and the answer's words stay in the saved conversation. The scoped-token
+// `/conversations/internal/` twin shares this handler and answers
+// the same way. Any other 4xx from the AI backend (for example no model
+// configured) keeps its status and user-facing message; any other 5xx
+// is a 502 (501, 503 and 504 kept) with a generic message. A successful
+// AI-service response with no answer, or an answer that could not be
+// saved, is a 500.
 //
 // The response arrives only when the whole answer is ready, which can
 // take minutes for agent runs. Allow a generous client and proxy
@@ -2400,6 +2716,12 @@ func (s *Conversations) AddMessage(ctx context.Context, conversationID string, b
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
+	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 413:
+		fallthrough
+	case httpRes.StatusCode == 422:
+		fallthrough
 	case httpRes.StatusCode == 424:
 		res.Headers = httpRes.Header
 
@@ -2427,18 +2749,36 @@ func (s *Conversations) AddMessage(ctx context.Context, conversationID string, b
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 413:
-		fallthrough
-	case httpRes.StatusCode == 422:
-		fallthrough
 	case httpRes.StatusCode == 429:
 		res.Headers = httpRes.Header
-		rawBody, err := utils.ConsumeRawBody(httpRes)
-		if err != nil {
-			return nil, err
+
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.AddMessageTooManyRequests
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 502:
 		fallthrough
 	case httpRes.StatusCode == 503:
 		fallthrough
@@ -2506,9 +2846,21 @@ func (s *Conversations) AddMessage(ctx context.Context, conversationID string, b
 // `/conversations/stream`, while the terminal result reflects an
 // existing conversation.
 //
+// **Routing (one request)**
+//
+// The server decides whether the durable agent harness or today's
+// loop answers this turn, from the organization's rollout, the chat
+// mode and the conversation's own record (a project's conversation
+// stays on today's loop). Either way the answer streams on this
+// response. On the durable harness, the first `conversation_created`
+// frame also carries `runId`, and each frame an SSE `id`: a client
+// whose connection drops follows the same run with
+// `GET .../runs/{runId}/stream` and `Last-Event-ID`.
+//
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
-func (s *Conversations) AddMessageStream(ctx context.Context, conversationID string, body components.ConversationMessageStreamRequest, opts ...operations.Option) (*operations.AddMessageStreamResponse, error) {
+func (s *Conversations) AddMessageStream(ctx context.Context, conversationID string, body components.ConversationMessageStreamRequest, idempotencyKey *string, opts ...operations.Option) (*operations.AddMessageStreamResponse, error) {
 	request := operations.AddMessageStreamRequest{
+		IdempotencyKey: idempotencyKey,
 		ConversationID: conversationID,
 		Body:           body,
 	}
@@ -2577,6 +2929,8 @@ func (s *Conversations) AddMessageStream(ctx context.Context, conversationID str
 	if reqContentType != "" {
 		req.Header.Set("Content-Type", reqContentType)
 	}
+
+	utils.PopulateHeaders(ctx, req, request, nil)
 
 	if err := utils.PopulateSecurity(ctx, req, s.sdkConfiguration.Security, "BearerAuth", "Oauth2"); err != nil {
 		return nil, err
@@ -2709,6 +3063,14 @@ func (s *Conversations) AddMessageStream(ctx context.Context, conversationID str
 	case httpRes.StatusCode == 401:
 		fallthrough
 	case httpRes.StatusCode == 403:
+		fallthrough
+	case httpRes.StatusCode == 404:
+		fallthrough
+	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 422:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -2734,6 +3096,8 @@ func (s *Conversations) AddMessageStream(ctx context.Context, conversationID str
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -3292,6 +3656,8 @@ func (s *Conversations) ArchiveConversation(ctx context.Context, conversationID 
 	case httpRes.StatusCode == 403:
 		fallthrough
 	case httpRes.StatusCode == 404:
+		fallthrough
+	case httpRes.StatusCode == 409:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -3573,6 +3939,8 @@ func (s *Conversations) UnarchiveConversation(ctx context.Context, conversationI
 	case httpRes.StatusCode == 403:
 		fallthrough
 	case httpRes.StatusCode == 404:
+		fallthrough
+	case httpRes.StatusCode == 409:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -4249,9 +4617,23 @@ func (s *Conversations) UnpinConversation(ctx context.Context, conversationID st
 // `web_search` use the assistant backend, while `agent` uses the
 // universal agent loop. See `SSEEvent` for the event vocabulary.
 //
+// **Routing (one request)**
+//
+// The server decides whether the durable agent harness or today's
+// loop regenerates the answer, as it does for a new message, and the
+// answer streams on this response either way. On the durable harness
+// the stored question is asked again, the first `conversation_created`
+// frame carries the conversation's id and `runId`, and each frame an
+// SSE `id`: a client whose connection drops follows the same run with
+// `GET .../runs/{runId}/stream` and `Last-Event-ID`. The body's
+// `runId` (or `Idempotency-Key`) names the regenerate, so sending it
+// again streams the same run. A refusal answers its HTTP error before
+// any SSE byte.
+//
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
-func (s *Conversations) RegenerateAnswer(ctx context.Context, conversationID string, messageID string, body *components.RegenerateRequest, opts ...operations.Option) (*operations.RegenerateAnswerResponse, error) {
+func (s *Conversations) RegenerateAnswer(ctx context.Context, conversationID string, messageID string, idempotencyKey *string, body *components.RegenerateRequest, opts ...operations.Option) (*operations.RegenerateAnswerResponse, error) {
 	request := operations.RegenerateAnswerRequest{
+		IdempotencyKey: idempotencyKey,
 		ConversationID: conversationID,
 		MessageID:      messageID,
 		Body:           body,
@@ -4321,6 +4703,8 @@ func (s *Conversations) RegenerateAnswer(ctx context.Context, conversationID str
 	if reqContentType != "" {
 		req.Header.Set("Content-Type", reqContentType)
 	}
+
+	utils.PopulateHeaders(ctx, req, request, nil)
 
 	if err := utils.PopulateSecurity(ctx, req, s.sdkConfiguration.Security, "BearerAuth", "Oauth2"); err != nil {
 		return nil, err
@@ -4453,6 +4837,14 @@ func (s *Conversations) RegenerateAnswer(ctx context.Context, conversationID str
 	case httpRes.StatusCode == 401:
 		fallthrough
 	case httpRes.StatusCode == 403:
+		fallthrough
+	case httpRes.StatusCode == 404:
+		fallthrough
+	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 422:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -4478,6 +4870,8 @@ func (s *Conversations) RegenerateAnswer(ctx context.Context, conversationID str
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -4531,12 +4925,26 @@ func (s *Conversations) RegenerateAnswer(ctx context.Context, conversationID str
 // including every message up to and including `messageId`. The original
 // conversation is left unchanged.
 //
-// Only the owner of the conversation can fork it. A shared recipient or a
+// Only the owner of the conversation can fork it, unless collaborative
+// chats are on: then a member of a shared chat may fork it too, and the
+// fork holds only the chat's own questions and answers, never anyone's
+// private thread, an agent's thread or the notes members left. Anyone
+// else gets 404. Without collaborative chats a shared recipient or a
 // project member gets 404, because their access to the original's
 // attachments and artifacts is revoked on unshare. The fork does not
 // inherit share settings. If the source is linked to a project the caller
 // can still see, the fork stays in that project but is private to the
 // caller; otherwise it is created outside the project.
+//
+// The copy stands on its own. Copied messages keep their text, saved
+// steps (`parts`) and attachments and are marked `copied: true`, but
+// they name none of the original's runs: a run's timeline, follow-ups
+// and activity are read only through the conversation it ran in.
+// Citations become new documents of the fork's own, so erasing either
+// conversation leaves the other whole. A collaborator's turn becomes a
+// placeholder (`foreignTurn: true`). A fork of a conversation on the
+// durable agent harness stays on it, with a workspace of its own that
+// starts empty.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *Conversations) ForkConversation(ctx context.Context, conversationID string, messageID string, opts ...operations.Option) (*operations.ForkConversationResponse, error) {
@@ -4756,6 +5164,8 @@ func (s *Conversations) ForkConversation(ctx context.Context, conversationID str
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -4827,6 +5237,14 @@ func (s *Conversations) ForkConversation(ctx context.Context, conversationID str
 // `runId` that exists but was registered under a different
 // conversation (even one owned by the same caller) is rejected with
 // `403`, same as a `runId` owned by a different user/org.
+//
+// **Durable turns**
+//
+// When the durable agent harness took the turn, this route stops it
+// too: `runId` may be the one the turn was sent with or the durable
+// run's own (from `conversation_created`), and the answer is
+// `{ cancelled: true }` once the cancel is recorded. Closing the
+// stream does not stop a durable turn; this route does.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *Conversations) CancelConversationStream(ctx context.Context, conversationID string, body operations.CancelConversationStreamRequestBody, opts ...operations.Option) (*operations.CancelConversationStreamResponse, error) {

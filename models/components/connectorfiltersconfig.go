@@ -3,11 +3,11 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type ConnectorFiltersConfigSync struct {
-	Values map[string]ConnectorFilterValue `json:"values,omitzero"`
+	Values map[string]ConnectorFilterValue `json:"values"`
 }
 
 func (c ConnectorFiltersConfigSync) MarshalJSON() ([]byte, error) {
@@ -23,13 +23,13 @@ func (c *ConnectorFiltersConfigSync) UnmarshalJSON(data []byte) error {
 
 func (c *ConnectorFiltersConfigSync) GetValues() map[string]ConnectorFilterValue {
 	if c == nil {
-		return nil
+		return map[string]ConnectorFilterValue{}
 	}
 	return c.Values
 }
 
 type Indexing struct {
-	Values map[string]ConnectorFilterValue `json:"values,omitzero"`
+	Values map[string]ConnectorFilterValue `json:"values"`
 }
 
 func (i Indexing) MarshalJSON() ([]byte, error) {
@@ -45,7 +45,7 @@ func (i *Indexing) UnmarshalJSON(data []byte) error {
 
 func (i *Indexing) GetValues() map[string]ConnectorFilterValue {
 	if i == nil {
-		return nil
+		return map[string]ConnectorFilterValue{}
 	}
 	return i.Values
 }

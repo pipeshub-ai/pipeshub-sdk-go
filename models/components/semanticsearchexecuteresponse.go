@@ -3,12 +3,13 @@
 package components
 
 // SemanticSearchExecuteResponse - Immediate POST `/search` response: persisted search id plus the raw retrieval payload.
-// `searchId` is absent when the request set `saveHistory` to `false`.
+// `searchId` is absent when the request set `saveHistory` to `false`, and when the answer has no
+// `searchResults` and `storageIncomplete` is `true` (records matched by name only): that answer is not saved.
 // SDK-oriented modeling: named fields only at this level; dynamic-key maps inside `searchResponse` use
 // `additionalProperties` with a `$ref` (e.g. `virtual_to_record_map`) rather than boolean `additionalProperties: true`,
 // so generated clients retain typed values where possible.
 type SemanticSearchExecuteResponse struct {
-	// The saved search, for `GET /search/{searchId}`. Absent when `saveHistory` is `false`.
+	// The saved search, for `GET /search/{searchId}`. Absent when `saveHistory` is `false`, and when the answer has no `searchResults` and `storageIncomplete` is `true` (it is not saved, so it is never read back later as a search that matched nothing).
 	SearchID *string `json:"searchId,omitzero"`
 	// Payload returned by the AI retrieval service for a semantic search (embedded in `searchResponse`).
 	// Optional `virtual_to_record_map` maps each virtual record id (string key) to one resolved graph record document.

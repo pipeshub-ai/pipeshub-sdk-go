@@ -1,4 +1,4 @@
-module github.com/pipeshub-ai/pipeshub-sdk-go/v2
+module github.com/pipeshub-ai/pipeshub-sdk-go/v3
 
 go 1.26.8
 

@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"net/http"
 	"net/url"
 )
@@ -72,6 +72,16 @@ func newOAuthProvider(rootSDK *Pipeshub, sdkConfig config.SDKConfiguration, hook
 //   - `client_credentials`: Get tokens for machine-to-machine auth
 //   - `urn:ietf:params:oauth:grant-type:device_code`: Poll for the tokens of a device authorization
 //     (RFC 8628); answered `400` with `authorization_pending` until the user approves
+//   - `urn:workos:agent-auth:grant-type:claim`: Poll for the token of an agent registration
+//     (`POST /agent/identity`). **Sends `claim_token`, no `client_id`.** Answered `400` with
+//     `authorization_pending` until the person approves, `slow_down` when polled sooner than
+//     `interval`, `expired_token` when the registration is unknown, expired or past its 24 hour
+//     window, `access_denied` when the person denied it or it was revoked, and `invalid_grant`
+//     once the `claim_token` has been used. On approval: an access token (never a refresh
+//     token) plus `identity_assertion` and `assertion_expires`.
+//   - `urn:ietf:params:oauth:grant-type:jwt-bearer`: Exchange an `identity_assertion` for a fresh
+//     access token (RFC 7523). **Sends `assertion`, no `client_id`.** No refresh token. Anything
+//     wrong with the assertion, or with the registration or person behind it, is `400 invalid_grant`.
 //   - `refresh_token`: Get new access token using refresh token. The refresh token must have been issued to the presenting `client_id`; one issued to another client is rejected with `400 invalid_grant` and is left untouched (not rotated, not revoked).
 //   - `urn:ietf:params:oauth:grant-type:token-exchange`: Service-account
 //     delegation (RFC 8693). A service account exchanges its own token for
@@ -89,8 +99,10 @@ func newOAuthProvider(rootSDK *Pipeshub, sdkConfig config.SDKConfiguration, hook
 //
 // **Client Authentication:**
 // Can be provided via:
-// - HTTP Basic auth: `Authorization: Basic base64(client_id:client_secret)`
-// - Request body: `client_id` and `client_secret` parameters
+//   - HTTP Basic auth: `Authorization: Basic base64(client_id:client_secret)`
+//   - Request body: `client_id` and `client_secret` parameters
+//   - `private_key_jwt` (RFC 7523 Section 2.2), for a client whose `client_id` is a metadata
+//     document URL declaring it: `client_assertion_type` and a signed `client_assertion`
 //
 // **PKCE Verification:**
 // If authorization used PKCE, the `code_verifier` must be provided and will be
@@ -286,7 +298,7 @@ func (s *OAuthProvider) OauthToken(ctx context.Context, request components.OAuth
 				return nil, err
 			}
 
-			var out apierrors.BadRequest
+			var out apierrors.OauthTokenBadRequest
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -304,6 +316,8 @@ func (s *OAuthProvider) OauthToken(ctx context.Context, request components.OAuth
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 401:
+		fallthrough
+	case httpRes.StatusCode == 429:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -328,7 +342,7 @@ func (s *OAuthProvider) OauthToken(ctx context.Context, request components.OAuth
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 429:
+	case httpRes.StatusCode == 500:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -336,7 +350,7 @@ func (s *OAuthProvider) OauthToken(ctx context.Context, request components.OAuth
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.OauthTokenInternalServerError
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -353,7 +367,7 @@ func (s *OAuthProvider) OauthToken(ctx context.Context, request components.OAuth
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 500:
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -361,7 +375,7 @@ func (s *OAuthProvider) OauthToken(ctx context.Context, request components.OAuth
 				return nil, err
 			}
 
-			var out apierrors.ErrorResponse
+			var out apierrors.OAuthErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -412,6 +426,16 @@ func (s *OAuthProvider) OauthToken(ctx context.Context, request components.OAuth
 // - User logs out of third-party app
 // - User revokes app access from account settings
 // - Security incident response
+//
+// An agent identity assertion, or an access token issued by the agent grants, needs no
+// `client_id`: revoking it also revokes the agent registration behind it, so the agent can
+// no longer get new access tokens.
+//
+// **Client Authentication:** `Authorization: Basic base64(client_id:client_secret)`
+// (client_secret_basic), or `client_id` and `client_secret` in the body (client_secret_post).
+// Credentials in both the header and the body must match, or the request is refused
+// with `400 invalid_request`. An agent credential is revoked before any client
+// authentication, so this check does not apply to it.
 //
 // **Note:** Returns 200 OK even if token was already revoked or invalid
 // (per RFC 7009, to prevent token enumeration).
@@ -587,7 +611,7 @@ func (s *OAuthProvider) OauthRevoke(ctx context.Context, request components.OAut
 				return nil, err
 			}
 
-			var out apierrors.ErrorResponse
+			var out apierrors.OauthRevokeBadRequest
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -605,30 +629,7 @@ func (s *OAuthProvider) OauthRevoke(ctx context.Context, request components.OAut
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 401:
-		switch {
-		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-
-			var out apierrors.OAuthErrorResponse
-			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
-				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
-			}
-
-			out.HTTPMeta = components.HTTPMetadata{
-				Request:  req,
-				Response: httpRes,
-			}
-			return nil, &out
-		default:
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
-		}
+		fallthrough
 	case httpRes.StatusCode == 429:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
@@ -637,7 +638,7 @@ func (s *OAuthProvider) OauthRevoke(ctx context.Context, request components.OAut
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.OAuthErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -663,6 +664,31 @@ func (s *OAuthProvider) OauthRevoke(ctx context.Context, request components.OAut
 			}
 
 			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 503:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.OAuthErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -716,6 +742,12 @@ func (s *OAuthProvider) OauthRevoke(ctx context.Context, request components.OAut
 // **Response:**
 // - Active token: Returns `active: true` with token metadata
 // - Invalid/expired/revoked token: Returns only `active: false`
+// - PipesHub could not read the token: `503 temporarily_unavailable`; keep the token and retry
+//
+// **Client Authentication:** `Authorization: Basic base64(client_id:client_secret)`
+// (client_secret_basic), or `client_id` and `client_secret` in the body (client_secret_post).
+// Credentials in both the header and the body must match, or the request is refused
+// with `400 invalid_request`.
 func (s *OAuthProvider) OauthIntrospect(ctx context.Context, request components.OAuthIntrospectRequest, opts ...operations.Option) (*operations.OauthIntrospectResponse, error) {
 	o := operations.Options{}
 	supportedOptions := []string{
@@ -907,7 +939,7 @@ func (s *OAuthProvider) OauthIntrospect(ctx context.Context, request components.
 				return nil, err
 			}
 
-			var out apierrors.ErrorResponse
+			var out apierrors.OauthIntrospectBadRequest
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -925,30 +957,7 @@ func (s *OAuthProvider) OauthIntrospect(ctx context.Context, request components.
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 401:
-		switch {
-		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-
-			var out apierrors.OAuthErrorResponse
-			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
-				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
-			}
-
-			out.HTTPMeta = components.HTTPMetadata{
-				Request:  req,
-				Response: httpRes,
-			}
-			return nil, &out
-		default:
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
-		}
+		fallthrough
 	case httpRes.StatusCode == 429:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
@@ -957,7 +966,7 @@ func (s *OAuthProvider) OauthIntrospect(ctx context.Context, request components.
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.OAuthErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -983,6 +992,31 @@ func (s *OAuthProvider) OauthIntrospect(ctx context.Context, request components.
 			}
 
 			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 503:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.OAuthErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}

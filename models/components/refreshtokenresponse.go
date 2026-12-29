@@ -8,6 +8,14 @@ type RefreshTokenResponse struct {
 	User RefreshTokenUser `json:"user"`
 	// New JWT access token (24 hour default expiry, configurable via ACCESS_TOKEN_EXPIRY)
 	AccessToken string `json:"accessToken"`
+	// The refresh token that replaces the one sent, for a client that sent it as a bearer token without
+	// `x-pipeshub-session: cookie` (the desktop app, scripts) when the refresh rotates. Keep it in place of
+	// the old one: the old one stops working a minute after this answer, and presenting it after that ends
+	// the session. Absent when the session travels in the cookie (the cookie is replaced instead), and on
+	// the compatibility profile when the client did not send `x-pipeshub-refresh-rotation` (the token sent
+	// is kept).
+	//
+	RefreshToken *string `json:"refreshToken,omitzero"`
 }
 
 func (r *RefreshTokenResponse) GetUser() RefreshTokenUser {
@@ -22,4 +30,11 @@ func (r *RefreshTokenResponse) GetAccessToken() string {
 		return ""
 	}
 	return r.AccessToken
+}
+
+func (r *RefreshTokenResponse) GetRefreshToken() *string {
+	if r == nil {
+		return nil
+	}
+	return r.RefreshToken
 }

@@ -1,0 +1,10 @@
+# FieldError
+
+
+## Fields
+
+| Field                                                                     | Type                                                                      | Required                                                                  | Description                                                               | Example                                                                   |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `Field`                                                                   | `string`                                                                  | :heavy_check_mark:                                                        | Request body property, dot-separated when nested (`name`, `settings.url`) | name                                                                      |
+| `Message`                                                                 | `string`                                                                  | :heavy_check_mark:                                                        | N/A                                                                       | Name must be at most 100 characters.                                      |
+| `Code`                                                                    | `*string`                                                                 | :heavy_minus_sign:                                                        | N/A                                                                       | TOO_BIG                                                                   |

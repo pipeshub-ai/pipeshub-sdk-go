@@ -5,15 +5,14 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
-// ConnectorRegistryScope - Scope determines visibility and access control for connectors:<br>
-// <ul>
-// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-// <li><code>personal</code> - Private to the creating user only</li>
-// </ul>
+// ConnectorRegistryScope - Scope determines visibility and access control for connectors:
+//
+// - `team` - Available to all users in the organization (admin-only creation)
+// - `personal` - Private to the creating user only
 type ConnectorRegistryScope string
 
 const (
@@ -51,12 +50,12 @@ type GetConnectorRegistryRequest struct {
 	// auth types and categories. Every whitespace-separated word must match.
 	//
 	Search *string `queryParam:"style=form,explode=true,name=search"`
-	// Validated (must be <code>true</code> or <code>false</code>) but
+	// Validated (must be `true` or `false`) but
 	// ignored by this endpoint: it filters nothing. The parameter exists
-	// because the query validator is shared with <code>GET /connectors</code>.
+	// because the query validator is shared with `GET /connectors`.
 	//
 	IsAuthenticated *bool `queryParam:"style=form,explode=true,name=isAuthenticated"`
-	// Validated (must be <code>true</code> or <code>false</code>) but
+	// Validated (must be `true` or `false`) but
 	// ignored by this endpoint: it filters nothing.
 	//
 	IsActive *bool `queryParam:"style=form,explode=true,name=isActive"`

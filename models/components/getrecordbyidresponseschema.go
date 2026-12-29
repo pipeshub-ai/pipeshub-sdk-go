@@ -3,21 +3,28 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 )
 
 // AccessRule - How this record's own permissions combine with its ancestors'.
 // OPEN: an accessible parent, or a direct grant, is enough.
 // STRICT: every ancestor up to the connector must be accessible too.
 // RESTRICTED: strict, and a grant on the record itself is required.
+// PARENT_AND_GRANT: the record must inherit from its parent, the
+// parent must be accessible (by its own rule, which for example
+// STRICT may consult its ancestors), and the record must carry its
+// own grant. The rule adds no requirement of its own on the
+// ancestors above the parent.
 // Absent on records written before the field existed; read as OPEN.
 type AccessRule string
 
 const (
-	AccessRuleOpen       AccessRule = "OPEN"
-	AccessRuleStrict     AccessRule = "STRICT"
-	AccessRuleRestricted AccessRule = "RESTRICTED"
+	AccessRuleOpen           AccessRule = "OPEN"
+	AccessRuleStrict         AccessRule = "STRICT"
+	AccessRuleRestricted     AccessRule = "RESTRICTED"
+	AccessRuleParentAndGrant AccessRule = "PARENT_AND_GRANT"
 )
 
 func (e AccessRule) ToPointer() *AccessRule {
@@ -28,7 +35,53 @@ func (e AccessRule) ToPointer() *AccessRule {
 func (e *AccessRule) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "OPEN", "STRICT", "RESTRICTED":
+		case "OPEN", "STRICT", "RESTRICTED", "PARENT_AND_GRANT":
+			return true
+		}
+	}
+	return false
+}
+
+// StatedDocumentDateVia - How statedDocumentDate was stated: `user` through a person's session or
+// personal access token, `app` through an app or service token.
+type StatedDocumentDateVia string
+
+const (
+	StatedDocumentDateViaUser StatedDocumentDateVia = "user"
+	StatedDocumentDateViaApp  StatedDocumentDateVia = "app"
+)
+
+func (e StatedDocumentDateVia) ToPointer() *StatedDocumentDateVia {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *StatedDocumentDateVia) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "user", "app":
+			return true
+		}
+	}
+	return false
+}
+
+type UploaderKind string
+
+const (
+	UploaderKindPerson         UploaderKind = "person"
+	UploaderKindServiceAccount UploaderKind = "service_account"
+)
+
+func (e UploaderKind) ToPointer() *UploaderKind {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *UploaderKind) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "person", "service_account":
 			return true
 		}
 	}
@@ -55,9 +108,13 @@ type FileRecord struct {
 	// folders above the file.
 	//
 	WebURL optionalnullable.OptionalNullable[string] `json:"webUrl,omitzero"`
-	// The file's path in its source, which names every folder
-	// above it. `null` for a connected app whose limit does not
-	// cover the file's whole app or collection.
+	// The file's path in its source. For a source whose access
+	// is set on a whole container it is the stored path, which
+	// names every folder above the file; for a source whose
+	// access is set per item it lists only the folders of the
+	// caller's trail (see the record's description). `null` for
+	// a connected app whose limit does not cover the file's
+	// whole app or collection.
 	//
 	Path optionalnullable.OptionalNullable[string] `json:"path,omitzero"`
 	// The same path on local storage; `null` in the same cases as `path`.
@@ -184,9 +241,399 @@ func (f *FileRecord) GetLocalFsRelativePath() optionalnullable.OptionalNullable[
 }
 
 type MailRecord struct {
+	// The record's id. Absent on some graph databases.
+	ID       *string `json:"id,omitzero"`
+	ThreadID *string `json:"threadId,omitzero"`
+	IsParent *bool   `json:"isParent,omitzero"`
+	// The mailbox's own time for the mail.
+	InternalDate optionalnullable.OptionalNullable[string]   `json:"internalDate,omitzero"`
+	Subject      optionalnullable.OptionalNullable[string]   `json:"subject,omitzero"`
+	Date         optionalnullable.OptionalNullable[string]   `json:"date,omitzero"`
+	From         optionalnullable.OptionalNullable[string]   `json:"from,omitzero"`
+	To           optionalnullable.OptionalNullable[[]string] `json:"to,omitzero"`
+	Cc           optionalnullable.OptionalNullable[[]string] `json:"cc,omitzero"`
+	// As in the mailbox copy this record was synced from.
+	Bcc optionalnullable.OptionalNullable[[]string] `json:"bcc,omitzero"`
+	// The mail's `Message-ID` header.
+	MessageIDHeader optionalnullable.OptionalNullable[string]   `json:"messageIdHeader,omitzero"`
+	HistoryID       optionalnullable.OptionalNullable[string]   `json:"historyId,omitzero"`
+	WebURL          optionalnullable.OptionalNullable[string]   `json:"webUrl,omitzero"`
+	LabelIds        optionalnullable.OptionalNullable[[]string] `json:"labelIds,omitzero"`
+	// The thread position Outlook gives a mail.
+	ConversationIndex optionalnullable.OptionalNullable[string] `json:"conversationIndex,omitzero"`
+}
+
+func (m MailRecord) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(m, "", false)
+}
+
+func (m *MailRecord) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &m, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *MailRecord) GetID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.ID
+}
+
+func (m *MailRecord) GetThreadID() *string {
+	if m == nil {
+		return nil
+	}
+	return m.ThreadID
+}
+
+func (m *MailRecord) GetIsParent() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.IsParent
+}
+
+func (m *MailRecord) GetInternalDate() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.InternalDate
+}
+
+func (m *MailRecord) GetSubject() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.Subject
+}
+
+func (m *MailRecord) GetDate() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.Date
+}
+
+func (m *MailRecord) GetFrom() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.From
+}
+
+func (m *MailRecord) GetTo() optionalnullable.OptionalNullable[[]string] {
+	if m == nil {
+		return nil
+	}
+	return m.To
+}
+
+func (m *MailRecord) GetCc() optionalnullable.OptionalNullable[[]string] {
+	if m == nil {
+		return nil
+	}
+	return m.Cc
+}
+
+func (m *MailRecord) GetBcc() optionalnullable.OptionalNullable[[]string] {
+	if m == nil {
+		return nil
+	}
+	return m.Bcc
+}
+
+func (m *MailRecord) GetMessageIDHeader() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.MessageIDHeader
+}
+
+func (m *MailRecord) GetHistoryID() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.HistoryID
+}
+
+func (m *MailRecord) GetWebURL() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.WebURL
+}
+
+func (m *MailRecord) GetLabelIds() optionalnullable.OptionalNullable[[]string] {
+	if m == nil {
+		return nil
+	}
+	return m.LabelIds
+}
+
+func (m *MailRecord) GetConversationIndex() optionalnullable.OptionalNullable[string] {
+	if m == nil {
+		return nil
+	}
+	return m.ConversationIndex
 }
 
 type TicketRecord struct {
+	// The record's id. Absent on some graph databases.
+	ID    *string `json:"id,omitzero"`
+	OrgID *string `json:"orgId,omitzero"`
+	// The normalised status, or the source's own word when none matches.
+	Status optionalnullable.OptionalNullable[string] `json:"status,omitzero"`
+	// The status as the source names it.
+	SourceStatus optionalnullable.OptionalNullable[string] `json:"sourceStatus,omitzero"`
+	// The kind of status, for example `done`. Null when no rule maps the status.
+	StateCategory  optionalnullable.OptionalNullable[string] `json:"stateCategory,omitzero"`
+	Priority       optionalnullable.OptionalNullable[string] `json:"priority,omitzero"`
+	Type           optionalnullable.OptionalNullable[string] `json:"type,omitzero"`
+	DeliveryStatus optionalnullable.OptionalNullable[string] `json:"deliveryStatus,omitzero"`
+	Assignee       optionalnullable.OptionalNullable[string] `json:"assignee,omitzero"`
+	AssigneeEmail  optionalnullable.OptionalNullable[string] `json:"assigneeEmail,omitzero"`
+	// The assignees' ids in the source.
+	AssigneeSourceID optionalnullable.OptionalNullable[[]string] `json:"assignee_source_id,omitzero"`
+	ReporterName     optionalnullable.OptionalNullable[string]   `json:"reporterName,omitzero"`
+	ReporterEmail    optionalnullable.OptionalNullable[string]   `json:"reporterEmail,omitzero"`
+	// The reporter's id in the source.
+	ReporterSourceID optionalnullable.OptionalNullable[string] `json:"reporter_source_id,omitzero"`
+	CreatorName      optionalnullable.OptionalNullable[string] `json:"creatorName,omitzero"`
+	CreatorEmail     optionalnullable.OptionalNullable[string] `json:"creatorEmail,omitzero"`
+	// The source hides people's emails, so the email fields hold the source's own ids instead.
+	IsEmailHidden *bool `json:"is_email_hidden,omitzero"`
+	// Midnight UTC of the due date (epoch ms).
+	DueDateTimestamp optionalnullable.OptionalNullable[float64] `json:"dueDateTimestamp,omitzero"`
+	// When it was resolved or closed (epoch ms). Null while open.
+	ResolvedAtTimestamp     optionalnullable.OptionalNullable[float64]  `json:"resolvedAtTimestamp,omitzero"`
+	AssigneeSourceTimestamp optionalnullable.OptionalNullable[float64]  `json:"assigneeSourceTimestamp,omitzero"`
+	CreatorSourceTimestamp  optionalnullable.OptionalNullable[float64]  `json:"creatorSourceTimestamp,omitzero"`
+	ReporterSourceTimestamp optionalnullable.OptionalNullable[float64]  `json:"reporterSourceTimestamp,omitzero"`
+	Labels                  optionalnullable.OptionalNullable[[]string] `json:"labels,omitzero"`
+	Milestone               optionalnullable.OptionalNullable[string]   `json:"milestone,omitzero"`
+	FixVersions             optionalnullable.OptionalNullable[[]string] `json:"fixVersions,omitzero"`
+	Components              optionalnullable.OptionalNullable[[]string] `json:"components,omitzero"`
+	// The names of its sprints or iterations.
+	Iterations optionalnullable.OptionalNullable[[]string] `json:"iterations,omitzero"`
+	// The source ids of `iterations`, in the same order.
+	IterationIds optionalnullable.OptionalNullable[[]string] `json:"iterationIds,omitzero"`
+	StoryPoints  optionalnullable.OptionalNullable[float64]  `json:"storyPoints,omitzero"`
+}
+
+func (t TicketRecord) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(t, "", false)
+}
+
+func (t *TicketRecord) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &t, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t *TicketRecord) GetID() *string {
+	if t == nil {
+		return nil
+	}
+	return t.ID
+}
+
+func (t *TicketRecord) GetOrgID() *string {
+	if t == nil {
+		return nil
+	}
+	return t.OrgID
+}
+
+func (t *TicketRecord) GetStatus() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.Status
+}
+
+func (t *TicketRecord) GetSourceStatus() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.SourceStatus
+}
+
+func (t *TicketRecord) GetStateCategory() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.StateCategory
+}
+
+func (t *TicketRecord) GetPriority() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.Priority
+}
+
+func (t *TicketRecord) GetType() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.Type
+}
+
+func (t *TicketRecord) GetDeliveryStatus() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.DeliveryStatus
+}
+
+func (t *TicketRecord) GetAssignee() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.Assignee
+}
+
+func (t *TicketRecord) GetAssigneeEmail() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.AssigneeEmail
+}
+
+func (t *TicketRecord) GetAssigneeSourceID() optionalnullable.OptionalNullable[[]string] {
+	if t == nil {
+		return nil
+	}
+	return t.AssigneeSourceID
+}
+
+func (t *TicketRecord) GetReporterName() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.ReporterName
+}
+
+func (t *TicketRecord) GetReporterEmail() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.ReporterEmail
+}
+
+func (t *TicketRecord) GetReporterSourceID() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.ReporterSourceID
+}
+
+func (t *TicketRecord) GetCreatorName() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.CreatorName
+}
+
+func (t *TicketRecord) GetCreatorEmail() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.CreatorEmail
+}
+
+func (t *TicketRecord) GetIsEmailHidden() *bool {
+	if t == nil {
+		return nil
+	}
+	return t.IsEmailHidden
+}
+
+func (t *TicketRecord) GetDueDateTimestamp() optionalnullable.OptionalNullable[float64] {
+	if t == nil {
+		return nil
+	}
+	return t.DueDateTimestamp
+}
+
+func (t *TicketRecord) GetResolvedAtTimestamp() optionalnullable.OptionalNullable[float64] {
+	if t == nil {
+		return nil
+	}
+	return t.ResolvedAtTimestamp
+}
+
+func (t *TicketRecord) GetAssigneeSourceTimestamp() optionalnullable.OptionalNullable[float64] {
+	if t == nil {
+		return nil
+	}
+	return t.AssigneeSourceTimestamp
+}
+
+func (t *TicketRecord) GetCreatorSourceTimestamp() optionalnullable.OptionalNullable[float64] {
+	if t == nil {
+		return nil
+	}
+	return t.CreatorSourceTimestamp
+}
+
+func (t *TicketRecord) GetReporterSourceTimestamp() optionalnullable.OptionalNullable[float64] {
+	if t == nil {
+		return nil
+	}
+	return t.ReporterSourceTimestamp
+}
+
+func (t *TicketRecord) GetLabels() optionalnullable.OptionalNullable[[]string] {
+	if t == nil {
+		return nil
+	}
+	return t.Labels
+}
+
+func (t *TicketRecord) GetMilestone() optionalnullable.OptionalNullable[string] {
+	if t == nil {
+		return nil
+	}
+	return t.Milestone
+}
+
+func (t *TicketRecord) GetFixVersions() optionalnullable.OptionalNullable[[]string] {
+	if t == nil {
+		return nil
+	}
+	return t.FixVersions
+}
+
+func (t *TicketRecord) GetComponents() optionalnullable.OptionalNullable[[]string] {
+	if t == nil {
+		return nil
+	}
+	return t.Components
+}
+
+func (t *TicketRecord) GetIterations() optionalnullable.OptionalNullable[[]string] {
+	if t == nil {
+		return nil
+	}
+	return t.Iterations
+}
+
+func (t *TicketRecord) GetIterationIds() optionalnullable.OptionalNullable[[]string] {
+	if t == nil {
+		return nil
+	}
+	return t.IterationIds
+}
+
+func (t *TicketRecord) GetStoryPoints() optionalnullable.OptionalNullable[float64] {
+	if t == nil {
+		return nil
+	}
+	return t.StoryPoints
 }
 
 type GetRecordByIDResponseSchemaRecord struct {
@@ -209,6 +656,11 @@ type GetRecordByIDResponseSchemaRecord struct {
 	// OPEN: an accessible parent, or a direct grant, is enough.
 	// STRICT: every ancestor up to the connector must be accessible too.
 	// RESTRICTED: strict, and a grant on the record itself is required.
+	// PARENT_AND_GRANT: the record must inherit from its parent, the
+	// parent must be accessible (by its own rule, which for example
+	// STRICT may consult its ancestors), and the record must carry its
+	// own grant. The rule adds no requirement of its own on the
+	// ancestors above the parent.
 	// Absent on records written before the field existed; read as OPEN.
 	//
 	AccessRule *AccessRule `json:"accessRule,omitzero"`
@@ -240,7 +692,25 @@ type GetRecordByIDResponseSchemaRecord struct {
 	// values (`upload` or `file`).
 	//
 	UploadSourceTimestampOrigin *string `json:"uploadSourceTimestampOrigin,omitzero"`
-	ConnectorID                 string  `json:"connectorId"`
+	// When the source system saved the content version this record holds: a
+	// file version, a revision, a commit, or an object's content write, in
+	// epoch milliseconds. Present only while it is known for the content the
+	// record holds now; absent when the source keeps no such time or it has not
+	// been read yet for this content.
+	//
+	SourceVersionTimestamp optionalnullable.OptionalNullable[int64] `json:"sourceVersionTimestamp,omitzero"`
+	// Knowledge-base uploads only: a calendar day the uploader stated for the
+	// document, as YYYY-MM-DD. Stored as the epoch milliseconds of 00:00 UTC of
+	// that day and formatted here in UTC, so it is the same day in every time
+	// zone. A statement, not a time the source recorded. Absent when no date was
+	// stated.
+	//
+	StatedDocumentDate optionalnullable.OptionalNullable[types.Date] `json:"statedDocumentDate,omitzero"`
+	// How statedDocumentDate was stated: `user` through a person's session or
+	// personal access token, `app` through an app or service token.
+	//
+	StatedDocumentDateVia optionalnullable.OptionalNullable[StatedDocumentDateVia] `json:"statedDocumentDateVia,omitzero"`
+	ConnectorID           string                                                   `json:"connectorId"`
 	// Name of the source connector. Mirrors the values of the backend
 	// `Connectors` enum (`backend/python/app/config/constants/arangodb.py`);
 	// records store the enum value (e.g. Google Drive is `DRIVE`,
@@ -269,6 +739,8 @@ type GetRecordByIDResponseSchemaRecord struct {
 	// - SHAREPOINT_DOCUMENT_LIBRARY: SharePoint document library
 	// - LINK: Web link / bookmark
 	// - PROJECT: Project entity (e.g. Jira project)
+	// - RELEASE: A release (Jira version, GitHub or GitLab milestone)
+	// - ITERATION: An iteration (Jira sprint, GitLab iteration, Linear cycle)
 	// - PULL_REQUEST: Source-control pull request
 	// - MEETING: Meeting record (e.g. Zoom)
 	// - PRODUCT: Product entity (CRM)
@@ -332,21 +804,30 @@ type GetRecordByIDResponseSchemaRecord struct {
 	HasIndexedCopy   *bool                                     `json:"hasIndexedCopy,omitzero"`
 	ExtractionStatus string                                    `json:"extractionStatus"`
 	Reason           optionalnullable.OptionalNullable[string] `json:"reason,omitzero"`
-	IsDeleted        bool                                      `json:"isDeleted"`
-	IsArchived       bool                                      `json:"isArchived"`
-	DeletedByUserID  optionalnullable.OptionalNullable[string] `json:"deletedByUserId,omitzero"`
+	// A note on how a COMPLETED record was indexed. The record completed
+	// successfully, but the note can say that some of its content was
+	// left out of the index: for example, that only the first and last
+	// part of a large text file is indexed. Unlike `reason`, it never
+	// reports a failure or a skipped stage. Absent or null when there is
+	// nothing to note.
+	//
+	IndexingNote    optionalnullable.OptionalNullable[string] `json:"indexingNote,omitzero"`
+	IsDeleted       bool                                      `json:"isDeleted"`
+	IsArchived      bool                                      `json:"isArchived"`
+	DeletedByUserID optionalnullable.OptionalNullable[string] `json:"deletedByUserId,omitzero"`
 	// When a restore last brought this knowledge-base file back from
 	// the trash and queued it to be indexed again (epoch
 	// milliseconds). Absent on records never restored, on folders, and
 	// on files restored while their indexing was turned off.
 	//
-	RestoredAtTimestamp optionalnullable.OptionalNullable[int64]  `json:"restoredAtTimestamp,omitzero"`
-	IsDirty             optionalnullable.OptionalNullable[bool]   `json:"isDirty,omitzero"`
-	IsVLMOcrProcessed   *bool                                     `json:"isVLMOcrProcessed"`
-	MimeType            *string                                   `json:"mimeType"`
-	SizeInBytes         *int64                                    `json:"sizeInBytes"`
-	Md5Checksum         optionalnullable.OptionalNullable[string] `json:"md5Checksum,omitzero"`
-	VirtualRecordID     optionalnullable.OptionalNullable[string] `json:"virtualRecordId,omitzero"`
+	RestoredAtTimestamp optionalnullable.OptionalNullable[int64] `json:"restoredAtTimestamp,omitzero"`
+	IsDirty             optionalnullable.OptionalNullable[bool]  `json:"isDirty,omitzero"`
+	// True when the last indexing sent the whole document to OCR (a scanned file); pages OCR could not read are named in indexingNote. False for a document read from its text layer, including one with a few pages read by OCR, after a re-index that read the text layer, and on a new record before it is first indexed. Null or absent on a record stored without the field.
+	IsVLMOcrProcessed *bool                                     `json:"isVLMOcrProcessed"`
+	MimeType          *string                                   `json:"mimeType"`
+	SizeInBytes       *int64                                    `json:"sizeInBytes"`
+	Md5Checksum       optionalnullable.OptionalNullable[string] `json:"md5Checksum,omitzero"`
+	VirtualRecordID   optionalnullable.OptionalNullable[string] `json:"virtualRecordId,omitzero"`
 	// Revision of the record's content, 16 lowercase hex characters:
 	// the start of the SHA-256 of the content the indexer received
 	// for the record. If a record still has no revision stored when
@@ -358,21 +839,62 @@ type GetRecordByIDResponseSchemaRecord struct {
 	// starts; absent on records not indexed since pipeline stages
 	// were introduced.
 	//
-	ContentRev        optionalnullable.OptionalNullable[string] `json:"contentRev,omitzero"`
+	ContentRev optionalnullable.OptionalNullable[string] `json:"contentRev,omitzero"`
+	// Whether the page or document is live at its source: `current`,
+	// `draft` or `archived`. Null or absent when the source has not
+	// stated it; that does not mean `current`.
+	//
+	ContentState optionalnullable.OptionalNullable[string] `json:"contentState,omitzero"`
+	// Outcome of the latest "parse now" request for the record:
+	// QUEUED, IN_PROGRESS, STORED, FAILED, EMPTY, PASSWORD_PROTECTED,
+	// FILE_TYPE_NOT_SUPPORTED or NEEDS_MULTIMODAL. STORED means the
+	// parsed content is readable for the revision in parseNowRev.
+	// Absent on records never asked for with parse now.
+	//
+	ParseNowStatus optionalnullable.OptionalNullable[string] `json:"parseNowStatus,omitzero"`
+	// The contentRev that parseNowStatus applies to.
+	ParseNowRev optionalnullable.OptionalNullable[string] `json:"parseNowRev,omitzero"`
+	// Why, for a parseNowStatus other than STORED.
+	ParseNowReason optionalnullable.OptionalNullable[string] `json:"parseNowReason,omitzero"`
+	// When parseNowStatus was written, in epoch milliseconds (UTC).
+	ParseNowAt        optionalnullable.OptionalNullable[int64]  `json:"parseNowAt,omitzero"`
 	SummaryDocumentID optionalnullable.OptionalNullable[string] `json:"summaryDocumentId,omitzero"`
 	StorageDocumentID optionalnullable.OptionalNullable[string] `json:"storageDocumentId,omitzero"`
+	// Who uploaded a chat attachment.
+	UploaderUserID optionalnullable.OptionalNullable[string]       `json:"uploaderUserId,omitzero"`
+	UploaderKind   optionalnullable.OptionalNullable[UploaderKind] `json:"uploaderKind,omitzero"`
+	// The service-account agent a chat attachment was uploaded for.
+	UploaderAgentKey optionalnullable.OptionalNullable[string] `json:"uploaderAgentKey,omitzero"`
+	// The conversation a chat attachment was uploaded to.
+	UploadConversationID optionalnullable.OptionalNullable[string] `json:"uploadConversationId,omitzero"`
+	// A chat attachment no message has carried yet.
+	AwaitingSend      optionalnullable.OptionalNullable[bool]   `json:"awaitingSend,omitzero"`
 	WebURL            *string                                   `json:"webUrl"`
 	PreviewRenderable optionalnullable.OptionalNullable[bool]   `json:"previewRenderable,omitzero"`
 	IsShared          optionalnullable.OptionalNullable[bool]   `json:"isShared,omitzero"`
 	IsDependentNode   optionalnullable.OptionalNullable[bool]   `json:"isDependentNode,omitzero"`
 	ParentNodeID      optionalnullable.OptionalNullable[string] `json:"parentNodeId,omitzero"`
-	HideWeburl        optionalnullable.OptionalNullable[bool]   `json:"hideWeburl,omitzero"`
-	IsInternal        optionalnullable.OptionalNullable[bool]   `json:"isInternal,omitzero"`
+	// True when the record's link in its source system must not be shown or opened (for example a storage console link or a local path). The response still carries webUrl; a client that honours this flag shows no external link for the record (where PipesHub can show the record itself, the client may offer that instead). Absent or false: the link may be shown.
+	HideWeburl optionalnullable.OptionalNullable[bool] `json:"hideWeburl,omitzero"`
+	IsInternal optionalnullable.OptionalNullable[bool] `json:"isInternal,omitzero"`
 	// True for placeholder/stub records standing in for an out-of-scope ancestor (rendered read-only, no content actions; excluded from search and indexing).
 	IsPlaceholder optionalnullable.OptionalNullable[bool] `json:"isPlaceholder,omitzero"`
-	FileRecord    *FileRecord                             `json:"fileRecord"`
-	MailRecord    *MailRecord                             `json:"mailRecord"`
-	TicketRecord  *TicketRecord                           `json:"ticketRecord"`
+	// Fields an edition read of the item at its source, by the edition's own keys; absent when it read none.
+	EditionFields optionalnullable.OptionalNullable[map[string]any] `json:"editionFields,omitzero"`
+	FileRecord    *FileRecord                                       `json:"fileRecord"`
+	MailRecord    *MailRecord                                       `json:"mailRecord"`
+	TicketRecord  *TicketRecord                                     `json:"ticketRecord"`
+}
+
+func (g GetRecordByIDResponseSchemaRecord) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(g, "", false)
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &g, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (g *GetRecordByIDResponseSchemaRecord) GetID() string {
@@ -485,6 +1007,27 @@ func (g *GetRecordByIDResponseSchemaRecord) GetUploadSourceTimestampOrigin() *st
 		return nil
 	}
 	return g.UploadSourceTimestampOrigin
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetSourceVersionTimestamp() optionalnullable.OptionalNullable[int64] {
+	if g == nil {
+		return nil
+	}
+	return g.SourceVersionTimestamp
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetStatedDocumentDate() optionalnullable.OptionalNullable[types.Date] {
+	if g == nil {
+		return nil
+	}
+	return g.StatedDocumentDate
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetStatedDocumentDateVia() optionalnullable.OptionalNullable[StatedDocumentDateVia] {
+	if g == nil {
+		return nil
+	}
+	return g.StatedDocumentDateVia
 }
 
 func (g *GetRecordByIDResponseSchemaRecord) GetConnectorID() string {
@@ -669,6 +1212,13 @@ func (g *GetRecordByIDResponseSchemaRecord) GetReason() optionalnullable.Optiona
 	return g.Reason
 }
 
+func (g *GetRecordByIDResponseSchemaRecord) GetIndexingNote() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.IndexingNote
+}
+
 func (g *GetRecordByIDResponseSchemaRecord) GetIsDeleted() bool {
 	if g == nil {
 		return false
@@ -746,6 +1296,41 @@ func (g *GetRecordByIDResponseSchemaRecord) GetContentRev() optionalnullable.Opt
 	return g.ContentRev
 }
 
+func (g *GetRecordByIDResponseSchemaRecord) GetContentState() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.ContentState
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetParseNowStatus() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.ParseNowStatus
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetParseNowRev() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.ParseNowRev
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetParseNowReason() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.ParseNowReason
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetParseNowAt() optionalnullable.OptionalNullable[int64] {
+	if g == nil {
+		return nil
+	}
+	return g.ParseNowAt
+}
+
 func (g *GetRecordByIDResponseSchemaRecord) GetSummaryDocumentID() optionalnullable.OptionalNullable[string] {
 	if g == nil {
 		return nil
@@ -758,6 +1343,41 @@ func (g *GetRecordByIDResponseSchemaRecord) GetStorageDocumentID() optionalnulla
 		return nil
 	}
 	return g.StorageDocumentID
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetUploaderUserID() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.UploaderUserID
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetUploaderKind() optionalnullable.OptionalNullable[UploaderKind] {
+	if g == nil {
+		return nil
+	}
+	return g.UploaderKind
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetUploaderAgentKey() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.UploaderAgentKey
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetUploadConversationID() optionalnullable.OptionalNullable[string] {
+	if g == nil {
+		return nil
+	}
+	return g.UploadConversationID
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetAwaitingSend() optionalnullable.OptionalNullable[bool] {
+	if g == nil {
+		return nil
+	}
+	return g.AwaitingSend
 }
 
 func (g *GetRecordByIDResponseSchemaRecord) GetWebURL() *string {
@@ -814,6 +1434,13 @@ func (g *GetRecordByIDResponseSchemaRecord) GetIsPlaceholder() optionalnullable.
 		return nil
 	}
 	return g.IsPlaceholder
+}
+
+func (g *GetRecordByIDResponseSchemaRecord) GetEditionFields() optionalnullable.OptionalNullable[map[string]any] {
+	if g == nil {
+		return nil
+	}
+	return g.EditionFields
 }
 
 func (g *GetRecordByIDResponseSchemaRecord) GetFileRecord() *FileRecord {
@@ -1152,6 +1779,32 @@ func (g *GetRecordByIDResponseSchemaPermission) GetAccessType() string {
 
 // GetRecordByIDResponseSchema - Response returned by GET /knowledgeBase/record/{recordId}.
 //
+// Record fields respect folder visibility: a record names only the
+// folders the caller may read, and nothing in it depends on a folder the
+// caller cannot open. `parentNodeId` (with its source id
+// `externalParentId`) is the last folder of the caller's trail to the
+// record, as Location shows it, or `null` when the trail has none.
+// `recordGroupId` (with `externalGroupId`), `rootRecordGroupId`,
+// `knowledgeBase` and `folder` are `null` when the caller may not read
+// that node. Every one of these fields is present, `null` when not
+// answered. For a source whose access is set per item,
+// `fileRecord.path` lists the readable folders of the caller's trail,
+// as Location shows them (`/` when there are none, `null` when the
+// trail does not reach the top or the source stores no path, as Google
+// Drive does); a source whose access is set on a whole container (a
+// bucket, a repository, a collection) returns the path as stored.
+// `webUrl` is the source's link only for a source whose links name the
+// item alone (for example Box, Google Drive, Confluence, Jira, Slack) or
+// whose access is set on a whole container; for any other source
+// (OneDrive, SharePoint Online, Dropbox among them) it is the record's
+// own page (`/record/{recordId}`) and `hideWeburl` is `true`; a record
+// that stores no source link has `webUrl` `null` there, still with
+// `hideWeburl` `true`. When access cannot be checked, the parent
+// fields are `null`, and so is `fileRecord.path` for a source whose
+// access is set per item; a source whose access is set on a whole
+// container keeps its stored path, as its path never depends on the
+// caller's access.
+//
 // For a connected app with a limit, a collection or folder the limit
 // leaves out is not named: `knowledgeBase` and `folder` are `null` for
 // it, as are the record's own `recordGroupId` (with `externalGroupId`),
@@ -1160,6 +1813,14 @@ func (g *GetRecordByIDResponseSchemaPermission) GetAccessType() string {
 // check it by, unless the limit covers the record's whole app.
 // `fileRecord.path` is `null` unless the limit covers the whole app or
 // collection; `webUrl` is kept.
+//
+// For a file made in a chat (`recordType` `ARTIFACT`) of which the
+// caller may open only an older version, `record` describes the newest
+// version they may open: `version`, `sizeInBytes`, `mimeType`,
+// `updatedAtTimestamp` and `sourceLastModifiedTimestamp` are that
+// version's (`sizeInBytes` and `mimeType` are `null` when not known),
+// and fields that describe a later version's content or processing are
+// absent.
 type GetRecordByIDResponseSchema struct {
 	Record GetRecordByIDResponseSchemaRecord `json:"record"`
 	// Per-stage pipeline status for the record's current content revision.

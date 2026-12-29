@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // DeleteRecordResponseSchema - Response returned by DELETE /knowledgeBase/record/{recordId}.
@@ -15,10 +15,6 @@ type DeleteRecordResponseSchema struct {
 	RecordID  string                                    `json:"recordId"`
 	Connector optionalnullable.OptionalNullable[string] `json:"connector,omitzero"`
 	Timestamp optionalnullable.OptionalNullable[int64]  `json:"timestamp,omitzero"`
-	// True when the record went to the trash instead of being removed
-	SoftDeleted *bool `json:"softDeleted,omitzero"`
-	// The delete batch; restoring any record in it restores all of it
-	BatchID optionalnullable.OptionalNullable[string] `json:"batchId,omitzero"`
 	// The record is deleted, but removing its embeddings is still owed
 	VectorCleanupPending                *bool    `json:"vectorCleanupPending,omitzero"`
 	VectorCleanupFailedRecordIds        []string `json:"vectorCleanupFailedRecordIds,omitzero"`
@@ -66,20 +62,6 @@ func (d *DeleteRecordResponseSchema) GetTimestamp() optionalnullable.OptionalNul
 		return nil
 	}
 	return d.Timestamp
-}
-
-func (d *DeleteRecordResponseSchema) GetSoftDeleted() *bool {
-	if d == nil {
-		return nil
-	}
-	return d.SoftDeleted
-}
-
-func (d *DeleteRecordResponseSchema) GetBatchID() optionalnullable.OptionalNullable[string] {
-	if d == nil {
-		return nil
-	}
-	return d.BatchID
 }
 
 func (d *DeleteRecordResponseSchema) GetVectorCleanupPending() *bool {

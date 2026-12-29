@@ -3,36 +3,149 @@
 package components
 
 import (
-	"encoding/json"
-	"fmt"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
+// AgentUpdateResponseStatus - `partial_success`: the edit was saved but publishing it failed; it stays a draft
 type AgentUpdateResponseStatus string
 
 const (
-	AgentUpdateResponseStatusSuccess AgentUpdateResponseStatus = "success"
+	AgentUpdateResponseStatusSuccess        AgentUpdateResponseStatus = "success"
+	AgentUpdateResponseStatusPartialSuccess AgentUpdateResponseStatus = "partial_success"
 )
 
 func (e AgentUpdateResponseStatus) ToPointer() *AgentUpdateResponseStatus {
 	return &e
 }
-func (e *AgentUpdateResponseStatus) UnmarshalJSON(data []byte) error {
-	var v string
-	if err := json.Unmarshal(data, &v); err != nil {
-		return err
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *AgentUpdateResponseStatus) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "success", "partial_success":
+			return true
+		}
 	}
-	switch v {
-	case "success":
-		*e = AgentUpdateResponseStatus(v)
+	return false
+}
+
+// AgentUpdateResponseSource - `migration`: version 1 of an agent made before versions (GA-01)
+type AgentUpdateResponseSource string
+
+const (
+	AgentUpdateResponseSourcePublish   AgentUpdateResponseSource = "publish"
+	AgentUpdateResponseSourceRollback  AgentUpdateResponseSource = "rollback"
+	AgentUpdateResponseSourceMigration AgentUpdateResponseSource = "migration"
+)
+
+func (e AgentUpdateResponseSource) ToPointer() *AgentUpdateResponseSource {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *AgentUpdateResponseSource) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "publish", "rollback", "migration":
+			return true
+		}
+	}
+	return false
+}
+
+// Version - The version this save published; null for a draft save or a failed publish
+type Version struct {
+	AgentKey string `json:"agentKey"`
+	Version  int64  `json:"version"`
+	// Digest of the definition it froze
+	Digest string `json:"digest"`
+	// `migration`: version 1 of an agent made before versions (GA-01)
+	Source AgentUpdateResponseSource `json:"source"`
+	// The user who published it; null for the migration
+	PublishedBy *string `json:"publishedBy"`
+	// Epoch milliseconds
+	PublishedAtTimestamp int64 `json:"publishedAtTimestamp"`
+	// The older version a rollback published again
+	RolledBackFrom *int64  `json:"rolledBackFrom"`
+	Note           *string `json:"note"`
+}
+
+func (v *Version) GetAgentKey() string {
+	if v == nil {
+		return ""
+	}
+	return v.AgentKey
+}
+
+func (v *Version) GetVersion() int64 {
+	if v == nil {
+		return 0
+	}
+	return v.Version
+}
+
+func (v *Version) GetDigest() string {
+	if v == nil {
+		return ""
+	}
+	return v.Digest
+}
+
+func (v *Version) GetSource() AgentUpdateResponseSource {
+	if v == nil {
+		return AgentUpdateResponseSource("")
+	}
+	return v.Source
+}
+
+func (v *Version) GetPublishedBy() *string {
+	if v == nil {
 		return nil
-	default:
-		return fmt.Errorf("invalid value for AgentUpdateResponseStatus: %v", v)
 	}
+	return v.PublishedBy
+}
+
+func (v *Version) GetPublishedAtTimestamp() int64 {
+	if v == nil {
+		return 0
+	}
+	return v.PublishedAtTimestamp
+}
+
+func (v *Version) GetRolledBackFrom() *int64 {
+	if v == nil {
+		return nil
+	}
+	return v.RolledBackFrom
+}
+
+func (v *Version) GetNote() *string {
+	if v == nil {
+		return nil
+	}
+	return v.Note
 }
 
 type AgentUpdateResponse struct {
+	// `partial_success`: the edit was saved but publishing it failed; it stays a draft
 	Status  AgentUpdateResponseStatus `json:"status"`
 	Message string                    `json:"message"`
+	// The version this save published; null for a draft save or a failed publish
+	Version optionalnullable.OptionalNullable[Version] `json:"version,omitzero"`
+	// Present when an org admin changed a service account agent's tools: whether that save also confirmed them. `false`: the tools were saved but not confirmed. Any earlier confirmation stays, so the tools that list people and that it covers still run; those it does not cover stay held until an admin confirms the agent (`POST /toolsets/agents/{agentKey}/tool-confirmation`).
+	ToolsConfirmed *bool `json:"toolsConfirmed,omitzero"`
+}
+
+func (a AgentUpdateResponse) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(a, "", false)
+}
+
+func (a *AgentUpdateResponse) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &a, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (a *AgentUpdateResponse) GetStatus() AgentUpdateResponseStatus {
@@ -47,4 +160,18 @@ func (a *AgentUpdateResponse) GetMessage() string {
 		return ""
 	}
 	return a.Message
+}
+
+func (a *AgentUpdateResponse) GetVersion() optionalnullable.OptionalNullable[Version] {
+	if a == nil {
+		return nil
+	}
+	return a.Version
+}
+
+func (a *AgentUpdateResponse) GetToolsConfirmed() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.ToolsConfirmed
 }

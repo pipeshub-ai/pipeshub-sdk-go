@@ -32,12 +32,12 @@ a chat citation's `recordId`, then call this endpoint to read the
 full content when the search snippet or citation excerpt isn't
 enough to answer the question.
 
-**Reading part of a long record, or a whole Slack thread:**
+**Reading part of a long record, or a whole Slack or email thread:**
 
 With no query parameters the record is returned up to 140,000
 characters (a longer one is cut and marked `truncated`), which for a
-pull request with its diffs or a long document is a large response. Pass any of `maxChars`, `startBlock`, `query`
-or `mode` for a budgeted read instead: the response stays within
+pull request with its diffs or a long document is a large response. Pass any of `maxChars`, `startBlock`, `startRecord`,
+`query`, `mode` or `extract` for a budgeted read instead: the response stays within
 `maxChars` and says how to continue (`nextStartBlock`, or
 `nextStartRecord` for a thread). `query` makes a record too large for
 the budget show its most relevant blocks first, with the skipped
@@ -46,7 +46,9 @@ thread the record belongs to, oldest first, as far as the caller may
 see them. A Slack record in no single thread (several channel
 messages in one record, or a message without replies) returns itself,
 then the replies of each thread its messages started; the first page
-opens with a bracketed note saying which.
+opens with a bracketed note saying which. For an email, `mode=thread`
+returns the emails of its thread that the caller may open, oldest
+first.
 
 **Permission scoping:**
 
@@ -56,8 +58,11 @@ caller with a valid scope but no access to this specific record gets
 a `403`.
 
 **A connected app with a limit:** the rendered text names nothing
-outside the limit beside the record. Its `External Parent ID` reads
-`N/A` for a parent the limit leaves out, and a code file's `Path:`
+outside the limit beside the record. A parent the limit leaves out
+is not named: a budgeted read (any of `maxChars`, `startBlock`,
+`startRecord`, `query`, `mode` or `extract`) leaves its
+`External Parent ID` line out, and a read with none of them shows it
+as `N/A`. A code file's `Path:`
 line is left out unless the limit covers the whole app. Linked
 records, related tables, a deal's orgs and products, and live Jira
 parent, epic, sub-task and linked-issue lines appear only for
@@ -74,9 +79,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -161,7 +166,11 @@ a record group's `id` to list its records → take a row whose
 `GET /connectors/record/{recordId}/content` to read it.
 
 **Paging and depth:** results are paginated; `pagination.has_next`
-tells you whether to request the next `page`. `depth` above 1 returns
+tells you whether there is a next page. Request it by passing
+`pagination.next_cursor` as `cursor`: a cursor resumes after the last
+row of the page it came with, while `page` numbers stop at 50.
+`pagination.total` is a lower bound when `pagination.total_capped` is
+`true`. `depth` above 1 returns
 all descendants down to that level as one flat list, each row carrying
 its own `level`, instead of only direct children.
 
@@ -223,9 +232,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -348,8 +357,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 

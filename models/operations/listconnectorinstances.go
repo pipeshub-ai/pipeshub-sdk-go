@@ -5,15 +5,14 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
-// ConnectorInstanceListScope - Scope determines visibility and access control for connectors:<br>
-// <ul>
-// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-// <li><code>personal</code> - Private to the creating user only</li>
-// </ul>
+// ConnectorInstanceListScope - Scope determines visibility and access control for connectors:
+//
+// - `team` - Available to all users in the organization (admin-only creation)
+// - `personal` - Private to the creating user only
 type ConnectorInstanceListScope string
 
 const (
@@ -41,7 +40,7 @@ func (e *ConnectorInstanceListScope) UnmarshalJSON(data []byte) error {
 }
 
 type ListConnectorInstancesRequest struct {
-	// Filter by scope. Defaults to <code>team</code> when omitted.
+	// Filter by scope. Defaults to `team` when omitted.
 	//
 	Scope *ConnectorInstanceListScope `default:"team" queryParam:"style=form,explode=true,name=scope"`
 	// Page number, 1-based
@@ -49,23 +48,23 @@ type ListConnectorInstancesRequest struct {
 	// Items per page
 	Limit *int64 `default:"20" queryParam:"style=form,explode=true,name=limit"`
 	// Full-text search across instance name, type, and app group. The term
-	// is not echoed back in <code>pagination</code>.
+	// is not echoed back in `pagination`.
 	//
 	Search *string `queryParam:"style=form,explode=true,name=search"`
 	// Filter by authentication status.
-	// <code>true</code> returns only authenticated instances;
-	// <code>false</code> returns only unauthenticated ones.
+	// `true` returns only authenticated instances;
+	// `false` returns only unauthenticated ones.
 	// Omit to return all.
 	//
 	IsAuthenticated *bool `queryParam:"style=form,explode=true,name=isAuthenticated"`
 	// Filter by active status.
-	// <code>true</code> returns only active instances;
-	// <code>false</code> returns only inactive ones.
+	// `true` returns only active instances;
+	// `false` returns only inactive ones.
 	// Omit to return all.
 	//
 	IsActive *bool `queryParam:"style=form,explode=true,name=isActive"`
-	// Filter by exact connector type string (e.g. <code>Confluence</code>,
-	// <code>GoogleDrive</code>). Case-sensitive. An empty or blank value
+	// Filter by exact connector type string (e.g. `Confluence`,
+	// `GoogleDrive`). Case-sensitive. An empty or blank value
 	// is refused with `400` (the value is trimmed before it is checked).
 	//
 	ConnectorType *string `queryParam:"style=form,explode=true,name=connectorType"`

@@ -5,8 +5,8 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -202,10 +202,12 @@ type StoredAgentConversation struct {
 	DeletedBy          optionalnullable.OptionalNullable[string]  `json:"deletedBy,omitzero"`
 	ConversationErrors []StoredAgentConversationConversationError `json:"conversationErrors,omitzero"`
 	ConversationSource *StoredAgentConversationConversationSource `json:"conversationSource,omitzero"`
-	LastActivityAt     *int64                                     `json:"lastActivityAt,omitzero"`
-	CreatedAt          *time.Time                                 `json:"createdAt,omitzero"`
-	UpdatedAt          *time.Time                                 `json:"updatedAt,omitzero"`
-	V                  *int64                                     `json:"__v,omitzero"`
+	// The conversation's change counter; it goes up each time the conversation changes.
+	Rev            *int64     `json:"rev,omitzero"`
+	LastActivityAt *int64     `json:"lastActivityAt,omitzero"`
+	CreatedAt      *time.Time `json:"createdAt,omitzero"`
+	UpdatedAt      *time.Time `json:"updatedAt,omitzero"`
+	V              *int64     `json:"__v,omitzero"`
 }
 
 func (s StoredAgentConversation) MarshalJSON() ([]byte, error) {
@@ -350,6 +352,13 @@ func (s *StoredAgentConversation) GetConversationSource() *StoredAgentConversati
 		return nil
 	}
 	return s.ConversationSource
+}
+
+func (s *StoredAgentConversation) GetRev() *int64 {
+	if s == nil {
+		return nil
+	}
+	return s.Rev
 }
 
 func (s *StoredAgentConversation) GetLastActivityAt() *int64 {

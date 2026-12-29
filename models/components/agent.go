@@ -5,8 +5,8 @@ package components
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // ModelDefaultReasoningEffort - The model's own reasoning effort, read from its stored configuration. It applies only when the chat request sets no `reasoningEffort` and the agent has no `defaultReasoningEffort`. Omitted when nothing valid is stored; `none` is a legacy value that runs as `low`.
@@ -129,7 +129,7 @@ type ModelUnionType string
 
 const (
 	ModelUnionTypeStr     ModelUnionType = "str"
-	ModelUnionTypeModel   ModelUnionType = "model"
+	ModelUnionTypeModel   ModelUnionType = "Model"
 	ModelUnionTypeUnknown ModelUnionType = "Unknown"
 )
 
@@ -296,6 +296,36 @@ func (e *AgentDefaultReasoningEffort) IsExact() bool {
 	return false
 }
 
+// Versioning - The agent's published versions (OWD-14); the agent itself is the draft
+type Versioning struct {
+	// The version chats run
+	LatestVersion int64  `json:"latestVersion"`
+	LatestDigest  string `json:"latestDigest"`
+	// The draft differs from the latest version
+	UnpublishedChanges bool `json:"unpublishedChanges"`
+}
+
+func (v *Versioning) GetLatestVersion() int64 {
+	if v == nil {
+		return 0
+	}
+	return v.LatestVersion
+}
+
+func (v *Versioning) GetLatestDigest() string {
+	if v == nil {
+		return ""
+	}
+	return v.LatestDigest
+}
+
+func (v *Versioning) GetUnpublishedChanges() bool {
+	if v == nil {
+		return false
+	}
+	return v.UnpublishedChanges
+}
+
 // Agent - Detailed agent projection returned by agent detail-style endpoints such
 // as `GET /agents/{agentKey}`.
 type Agent struct {
@@ -311,6 +341,8 @@ type Agent struct {
 	Description *string `json:"description,omitzero"`
 	// System instructions that define agent behavior
 	SystemPrompt *string `json:"systemPrompt,omitzero"`
+	// ID of the organization the agent belongs to.
+	OrgID *string `json:"orgId,omitzero"`
 	// MongoDB user ID of the agent creator
 	CreatedBy string `json:"createdBy"`
 	// Initial greeting shown when a conversation with this agent starts
@@ -386,6 +418,8 @@ type Agent struct {
 	CanEdit bool `json:"can_edit"`
 	// Effective permission to delete the agent.
 	CanDelete bool `json:"can_delete"`
+	// The agent's published versions (OWD-14); the agent itself is the draft
+	Versioning *Versioning `json:"versioning,omitzero"`
 }
 
 func (a Agent) MarshalJSON() ([]byte, error) {
@@ -439,6 +473,13 @@ func (a *Agent) GetSystemPrompt() *string {
 		return nil
 	}
 	return a.SystemPrompt
+}
+
+func (a *Agent) GetOrgID() *string {
+	if a == nil {
+		return nil
+	}
+	return a.OrgID
 }
 
 func (a *Agent) GetCreatedBy() string {
@@ -635,4 +676,11 @@ func (a *Agent) GetCanDelete() bool {
 		return false
 	}
 	return a.CanDelete
+}
+
+func (a *Agent) GetVersioning() *Versioning {
+	if a == nil {
+		return nil
+	}
+	return a.Versioning
 }

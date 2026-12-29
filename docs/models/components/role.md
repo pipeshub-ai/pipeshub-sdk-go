@@ -6,7 +6,7 @@ Organization role stored on the user document (`admin` or `member`)
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.RoleAdmin

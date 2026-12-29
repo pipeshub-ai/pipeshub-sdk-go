@@ -26,6 +26,9 @@ receive a flat, enumerable collection.
   `configuration.defaultReasoningEffort` (or, when that is unset, a
   top-level `defaultReasoningEffort`) holds a valid effort. It is left out
   when no default is stored.
+- `locality: local` is included on every model of an entry the admin
+  declared local (a model server on this deployment's private network).
+  It is left out otherwise.
 - When no providers of the requested type are configured the endpoint still
   returns HTTP **200** with an empty `models` array — this is **not** an error.
 
@@ -44,8 +47,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -76,8 +79,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -117,5 +120,5 @@ func main() {
 | Error Type              | Status Code             | Content Type            |
 | ----------------------- | ----------------------- | ----------------------- |
 | apierrors.ErrorResponse | 400, 401, 403           | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
+| apierrors.ErrorResponse | 500, 503                | application/json        |
 | apierrors.APIError      | 4XX, 5XX                | \*/\*                   |

@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type RestoreRecordRequest struct {
@@ -21,7 +21,7 @@ func (r *RestoreRecordRequest) GetRecordID() string {
 
 type RestoreRecordResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// Record restored, with everything deleted along with it
+	// Not sent any more (see the description)
 	RestoreRecordResponseSchema *components.RestoreRecordResponseSchema
 }
 

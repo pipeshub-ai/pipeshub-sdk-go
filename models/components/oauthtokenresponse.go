@@ -2,8 +2,13 @@
 
 package components
 
+import (
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"time"
+)
+
 // OAuthTokenResponse - OAuth 2.0 Token Response (RFC 6749 Section 5.1).
-// Contains the access token and optional refresh/ID tokens.
+// Contains the access token and an optional refresh token.
 type OAuthTokenResponse struct {
 	// The access token for API requests
 	AccessToken *string `json:"access_token,omitzero"`
@@ -26,6 +31,24 @@ type OAuthTokenResponse struct {
 	// `urn:ietf:params:oauth:token-type:access_token`.
 	//
 	IssuedTokenType *string `json:"issued_token_type,omitzero"`
+	// Returned by the claim grant once, with the first token. A JWT (`typ` `oauth-id-jag+jwt`)
+	// signed by this server; exchange it with the jwt-bearer grant for a new access token
+	// until `assertion_expires`.
+	//
+	IdentityAssertion *string `json:"identity_assertion,omitzero"`
+	// When `identity_assertion` stops working (30 days after it was issued)
+	AssertionExpires *time.Time `json:"assertion_expires,omitzero"`
+}
+
+func (o OAuthTokenResponse) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(o, "", false)
+}
+
+func (o *OAuthTokenResponse) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &o, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (o *OAuthTokenResponse) GetAccessToken() *string {
@@ -68,4 +91,18 @@ func (o *OAuthTokenResponse) GetIssuedTokenType() *string {
 		return nil
 	}
 	return o.IssuedTokenType
+}
+
+func (o *OAuthTokenResponse) GetIdentityAssertion() *string {
+	if o == nil {
+		return nil
+	}
+	return o.IdentityAssertion
+}
+
+func (o *OAuthTokenResponse) GetAssertionExpires() *time.Time {
+	if o == nil {
+		return nil
+	}
+	return o.AssertionExpires
 }

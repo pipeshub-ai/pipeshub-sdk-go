@@ -3,13 +3,17 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type SearchResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// Search ID plus retrieval payload (`searchResponse`) from the AI search service
+	// Search ID plus retrieval payload (`searchResponse`) from the AI search service.
+	// Records whose name is the query (with or without its file extension) come first.
+	// `searchResponse.unindexedMatches` lists records found by name whose content is not
+	// indexed yet.
+	//
 	SemanticSearchExecuteResponse *components.SemanticSearchExecuteResponse
 }
 

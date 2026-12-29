@@ -4,7 +4,7 @@ package config
 
 import (
 	"context"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"net/http"
 	"time"
 )

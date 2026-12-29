@@ -2,7 +2,7 @@
 
 package components
 
-// WebSearchProviderType - Supported web search provider. crawl4ai only reads pages (it backs up the built-in page reader) and cannot be the default; firecrawl both searches and reads pages. searxng, firecrawl and crawl4ai take a baseUrl; firecrawl defaults to its cloud API.
+// WebSearchProviderType - Supported web search provider. crawl4ai only reads pages (it backs up the built-in page reader) and cannot be the default; firecrawl both searches and reads pages. searxng, firecrawl and crawl4ai take a baseUrl; firecrawl defaults to its cloud API. keenable works without an apiKey (keyless public endpoint) and uses the keyed endpoint when one is set.
 type WebSearchProviderType string
 
 const (
@@ -14,6 +14,7 @@ const (
 	WebSearchProviderTypeSearxng    WebSearchProviderType = "searxng"
 	WebSearchProviderTypeFirecrawl  WebSearchProviderType = "firecrawl"
 	WebSearchProviderTypeCrawl4ai   WebSearchProviderType = "crawl4ai"
+	WebSearchProviderTypeKeenable   WebSearchProviderType = "keenable"
 )
 
 func (e WebSearchProviderType) ToPointer() *WebSearchProviderType {
@@ -24,7 +25,7 @@ func (e WebSearchProviderType) ToPointer() *WebSearchProviderType {
 func (e *WebSearchProviderType) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "duckduckgo", "serper", "tavily", "exa", "brave", "searxng", "firecrawl", "crawl4ai":
+		case "duckduckgo", "serper", "tavily", "exa", "brave", "searxng", "firecrawl", "crawl4ai", "keenable":
 			return true
 		}
 	}

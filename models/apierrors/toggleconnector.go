@@ -5,9 +5,151 @@ package apierrors
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
+
+type ToggleConnectorTooManyRequestsType string
+
+const (
+	ToggleConnectorTooManyRequestsTypeRateLimitErrorResponse ToggleConnectorTooManyRequestsType = "RateLimitErrorResponse"
+	ToggleConnectorTooManyRequestsTypeErrorResponse          ToggleConnectorTooManyRequestsType = "ErrorResponse"
+	ToggleConnectorTooManyRequestsTypeUnknown                ToggleConnectorTooManyRequestsType = "Unknown"
+)
+
+// ToggleConnectorTooManyRequests - The source rate-limited the connection test; nothing was turned on. Try again after `Retry-After` seconds when it is sent.
+type ToggleConnectorTooManyRequests struct {
+	RateLimitErrorResponse *RateLimitErrorResponse `queryParam:"inline" union:"member"`
+	ErrorResponse          *ErrorResponse          `queryParam:"inline" union:"member"`
+	UnknownRaw             json.RawMessage         `json:"-" union:"unknown"`
+
+	Type ToggleConnectorTooManyRequestsType
+
+	HTTPMeta components.HTTPMetadata `json:"-"`
+}
+
+var _ error = &ToggleConnectorTooManyRequests{}
+
+func CreateToggleConnectorTooManyRequestsRateLimitErrorResponse(rateLimitErrorResponse RateLimitErrorResponse) ToggleConnectorTooManyRequests {
+	typ := ToggleConnectorTooManyRequestsTypeRateLimitErrorResponse
+
+	return ToggleConnectorTooManyRequests{
+		RateLimitErrorResponse: &rateLimitErrorResponse,
+		Type:                   typ,
+	}
+}
+
+func CreateToggleConnectorTooManyRequestsErrorResponse(errorResponse ErrorResponse) ToggleConnectorTooManyRequests {
+	typ := ToggleConnectorTooManyRequestsTypeErrorResponse
+
+	return ToggleConnectorTooManyRequests{
+		ErrorResponse: &errorResponse,
+		Type:          typ,
+	}
+}
+
+func CreateToggleConnectorTooManyRequestsUnknown(raw json.RawMessage) ToggleConnectorTooManyRequests {
+	return ToggleConnectorTooManyRequests{
+		UnknownRaw: raw,
+		Type:       ToggleConnectorTooManyRequestsTypeUnknown,
+	}
+}
+
+func (u ToggleConnectorTooManyRequests) GetUnknownRaw() json.RawMessage {
+	return u.UnknownRaw
+}
+
+func (u ToggleConnectorTooManyRequests) IsUnknown() bool {
+	return u.Type == ToggleConnectorTooManyRequestsTypeUnknown
+}
+
+func (u *ToggleConnectorTooManyRequests) UnmarshalJSON(data []byte) error {
+	previous := *u
+	*u = ToggleConnectorTooManyRequests{
+		HTTPMeta: previous.HTTPMeta,
+	}
+
+	var candidates []utils.UnionCandidate
+
+	// Collect all valid candidates
+	var rateLimitErrorResponse RateLimitErrorResponse = RateLimitErrorResponse{}
+	if err := utils.UnmarshalJSON(data, &rateLimitErrorResponse, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  ToggleConnectorTooManyRequestsTypeRateLimitErrorResponse,
+			Value: &rateLimitErrorResponse,
+		})
+	}
+
+	var errorResponse ErrorResponse = ErrorResponse{}
+	if err := utils.UnmarshalJSON(data, &errorResponse, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  ToggleConnectorTooManyRequestsTypeErrorResponse,
+			Value: &errorResponse,
+		})
+	}
+
+	if len(candidates) == 0 {
+		u.UnknownRaw = json.RawMessage(data)
+		u.Type = ToggleConnectorTooManyRequestsTypeUnknown
+		return nil
+	}
+
+	// Pick the best candidate using multi-stage filtering
+	best := utils.PickBestUnionCandidate(candidates, data)
+	if best == nil {
+		u.UnknownRaw = json.RawMessage(data)
+		u.Type = ToggleConnectorTooManyRequestsTypeUnknown
+		return nil
+	}
+
+	// Set the union type and value based on the best candidate
+	u.Type = best.Type.(ToggleConnectorTooManyRequestsType)
+	switch best.Type {
+	case ToggleConnectorTooManyRequestsTypeRateLimitErrorResponse:
+		u.RateLimitErrorResponse = best.Value.(*RateLimitErrorResponse)
+		return nil
+	case ToggleConnectorTooManyRequestsTypeErrorResponse:
+		u.ErrorResponse = best.Value.(*ErrorResponse)
+		return nil
+	}
+
+	u.UnknownRaw = json.RawMessage(data)
+	u.Type = ToggleConnectorTooManyRequestsTypeUnknown
+	return nil
+}
+
+func (u ToggleConnectorTooManyRequests) MarshalJSON() ([]byte, error) {
+	if u.RateLimitErrorResponse != nil {
+		return utils.MarshalJSON(u.RateLimitErrorResponse, "", true)
+	}
+
+	if u.ErrorResponse != nil {
+		return utils.MarshalJSON(u.ErrorResponse, "", true)
+	}
+
+	if u.UnknownRaw != nil {
+		return json.RawMessage(u.UnknownRaw), nil
+	}
+	return nil, errors.New("could not marshal union type ToggleConnectorTooManyRequests: all fields are null")
+}
+
+func (u ToggleConnectorTooManyRequests) Error() string {
+	switch u.Type {
+	case ToggleConnectorTooManyRequestsTypeRateLimitErrorResponse:
+		data, _ := json.Marshal(u.RateLimitErrorResponse)
+		return string(data)
+	case ToggleConnectorTooManyRequestsTypeErrorResponse:
+		data, _ := json.Marshal(u.ErrorResponse)
+		return string(data)
+	case ToggleConnectorTooManyRequestsTypeUnknown:
+		if u.UnknownRaw != nil {
+			return string(u.UnknownRaw)
+		}
+		return "unknown error"
+	default:
+		return "unknown error"
+	}
+}
 
 type ToggleConnectorConflictType string
 
@@ -17,7 +159,7 @@ const (
 	ToggleConnectorConflictTypeUnknown                    ToggleConnectorConflictType = "Unknown"
 )
 
-// ToggleConnectorConflict - A Local FS desktop refusal, or the connector is locked
+// ToggleConnectorConflict - A Local FS desktop refusal, the connector is locked, or it is being deleted. Also, with nothing turned on, the connection to the source has expired or been revoked (reconnect it from Connector Settings), or the server may not reach the source's address (a self-hosted URL that does not resolve or is not allowed); the message says which.
 type ToggleConnectorConflict struct {
 	LocalFsDesktopRefusalError *LocalFsDesktopRefusalError `queryParam:"inline" union:"member"`
 	ErrorResponse              *ErrorResponse              `queryParam:"inline" union:"member"`

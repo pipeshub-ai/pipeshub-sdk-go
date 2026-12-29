@@ -4,14 +4,16 @@ package apierrors
 
 import (
 	"encoding/json"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // StreamRecordErrorResponse - Error payload returned by the legacy record-stream proxy when the downstream
 // streaming request fails after route middleware has passed.
 type StreamRecordErrorResponse struct {
-	// Human-readable error message from the gateway or downstream stream service
-	Error_   string                  `json:"error"`
+	// Human-readable error message from the gateway or downstream stream service. A failed PDF
+	// conversion answers an object with the message and why it failed instead.
+	//
+	Error_   components.Error        `json:"error"`
 	HTTPMeta components.HTTPMetadata `json:"-"`
 }
 

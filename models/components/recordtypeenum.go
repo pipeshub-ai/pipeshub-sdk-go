@@ -24,6 +24,8 @@ package components
 // - SHAREPOINT_DOCUMENT_LIBRARY: SharePoint document library
 // - LINK: Web link / bookmark
 // - PROJECT: Project entity (e.g. Jira project)
+// - RELEASE: A release (Jira version, GitHub or GitLab milestone)
+// - ITERATION: An iteration (Jira sprint, GitLab iteration, Linear cycle)
 // - PULL_REQUEST: Source-control pull request
 // - MEETING: Meeting record (e.g. Zoom)
 // - PRODUCT: Product entity (CRM)
@@ -57,6 +59,8 @@ const (
 	RecordTypeEnumSharepointDocumentLibrary RecordTypeEnum = "SHAREPOINT_DOCUMENT_LIBRARY"
 	RecordTypeEnumLink                      RecordTypeEnum = "LINK"
 	RecordTypeEnumProject                   RecordTypeEnum = "PROJECT"
+	RecordTypeEnumRelease                   RecordTypeEnum = "RELEASE"
+	RecordTypeEnumIteration                 RecordTypeEnum = "ITERATION"
 	RecordTypeEnumPullRequest               RecordTypeEnum = "PULL_REQUEST"
 	RecordTypeEnumMeeting                   RecordTypeEnum = "MEETING"
 	RecordTypeEnumProduct                   RecordTypeEnum = "PRODUCT"
@@ -78,7 +82,7 @@ func (e RecordTypeEnum) ToPointer() *RecordTypeEnum {
 func (e *RecordTypeEnum) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "FILE", "DRIVE", "WEBPAGE", "DATABASE", "DATASOURCE", "MESSAGE", "MAIL", "GROUP_MAIL", "TICKET", "COMMENT", "INLINE_COMMENT", "CONFLUENCE_PAGE", "CONFLUENCE_BLOGPOST", "SHAREPOINT_PAGE", "SHAREPOINT_LIST", "SHAREPOINT_LIST_ITEM", "SHAREPOINT_DOCUMENT_LIBRARY", "LINK", "PROJECT", "PULL_REQUEST", "MEETING", "PRODUCT", "DEAL", "CASE", "TASK", "ARTIFACT", "CODE_FILE", "SQL_TABLE", "SQL_VIEW", "OTHERS":
+		case "FILE", "DRIVE", "WEBPAGE", "DATABASE", "DATASOURCE", "MESSAGE", "MAIL", "GROUP_MAIL", "TICKET", "COMMENT", "INLINE_COMMENT", "CONFLUENCE_PAGE", "CONFLUENCE_BLOGPOST", "SHAREPOINT_PAGE", "SHAREPOINT_LIST", "SHAREPOINT_LIST_ITEM", "SHAREPOINT_DOCUMENT_LIBRARY", "LINK", "PROJECT", "RELEASE", "ITERATION", "PULL_REQUEST", "MEETING", "PRODUCT", "DEAL", "CASE", "TASK", "ARTIFACT", "CODE_FILE", "SQL_TABLE", "SQL_VIEW", "OTHERS":
 			return true
 		}
 	}

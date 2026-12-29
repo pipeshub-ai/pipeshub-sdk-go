@@ -5,14 +5,20 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
 type AgentRegenerateRequestChatMode string
 
 const (
-	AgentRegenerateRequestChatModeQuick AgentRegenerateRequestChatMode = "quick"
+	AgentRegenerateRequestChatModeQuick        AgentRegenerateRequestChatMode = "quick"
+	AgentRegenerateRequestChatModeAuto         AgentRegenerateRequestChatMode = "auto"
+	AgentRegenerateRequestChatModeReact        AgentRegenerateRequestChatMode = "react"
+	AgentRegenerateRequestChatModeDeep         AgentRegenerateRequestChatMode = "deep"
+	AgentRegenerateRequestChatModePlanExecute  AgentRegenerateRequestChatMode = "planExecute"
+	AgentRegenerateRequestChatModeVerification AgentRegenerateRequestChatMode = "verification"
 )
 
 func (e AgentRegenerateRequestChatMode) ToPointer() *AgentRegenerateRequestChatMode {
@@ -25,6 +31,16 @@ func (e *AgentRegenerateRequestChatMode) UnmarshalJSON(data []byte) error {
 	}
 	switch v {
 	case "quick":
+		fallthrough
+	case "auto":
+		fallthrough
+	case "react":
+		fallthrough
+	case "deep":
+		fallthrough
+	case "planExecute":
+		fallthrough
+	case "verification":
 		*e = AgentRegenerateRequestChatMode(v)
 		return nil
 	default:
@@ -96,14 +112,67 @@ func (e *AgentRegenerateRequestProtocol) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// AgentRegenerateRequest - Regeneration payload for a scoped agent conversation. The public
-// gateway requires `chatMode: quick`; all other fields retain the
-// semantics defined by `RegenerateRequest`.
+// AgentRegenerateRequest - Regeneration payload for a scoped agent conversation. `chatMode`
+// is required, one of the agent's modes; all other fields retain
+// the semantics defined by `RegenerateRequest`.
 type AgentRegenerateRequest struct {
+	// Inside a project: the caller turned every one of the project's
+	// sources off. Empty `filters` then search only the project's own
+	// uploaded files instead of its whole scope. Left out, empty
+	// `filters` in a project mean the whole project. When the project
+	// can't be loaded for the turn, as after the caller lost access to
+	// it, no source is searched. Ignored outside a project, unless
+	// the question was stored with `appliedFilters.narrowed` `true`: it
+	// comes from a project the chat has left since, and no source is
+	// searched.
+	//
+	NoSources *bool `json:"noSources,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedAfter *string `json:"createdAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedBefore *string `json:"createdBefore,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedAfter *string `json:"modifiedAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedBefore *string `json:"modifiedBefore,omitzero"`
 	// The edited question to answer in place of the stored one. Only the
-	// last question of a conversation can be edited, and not one that ran
-	// an approved action or is itself a tool-approval or question-card
-	// answer. A turn that went through an answered question card can be
+	// last question of a conversation can be edited, and not one whose
+	// answer ran an action or that is itself a tool-approval or question-card
+	// answer. An answer saved before actions were marked on it may not say
+	// that it ran one, so its question may still be edited: do not rely on
+	// this refusal alone to keep an action from running again. A turn that went through an answered question card can be
 	// edited: the question is rewritten and the whole turn, including its
 	// card and the card's answers, is replaced by the new answer. A card
 	// turn that spans more than 50 saved rows cannot be edited; the
@@ -120,7 +189,11 @@ type AgentRegenerateRequest struct {
 	// edit. Files are not deleted when removed from a question: a fork
 	// of the chat may still refer to them.
 	//
-	Attachments []ChatAttachmentRef `json:"attachments,omitzero"`
+	Attachments []ChatAttachmentRefInput `json:"attachments,omitzero"`
+	// `null`, for `filters` or for any source list in it, means not given: the request runs as
+	// if it were left out. On an agent turn that is the agent's own knowledge of that kind.
+	// An empty list keeps its meaning: none of that kind. A `null` `people` is refused.
+	//
 	// What retrieval is narrowed to for a turn: whole apps, and selections below app
 	// level (record groups, folders, records). The keys are a union. For **org assistant**
 	// chat streams, send explicit lists. For **agent** chat streams, send explicit id lists,
@@ -133,9 +206,10 @@ type AgentRegenerateRequest struct {
 	// them. A selected node that does not exist or that the caller cannot read contributes
 	// nothing; when nothing valid remains the turn searches nothing. `/search` answers 404
 	// for that; a chat turn is not failed, its search simply finds nothing.
-	// At most 200 ids may be sent in one request, counted across all keys, and every id must
-	// be a valid UUID. A key this schema does not list is refused with 400; the message names
-	// the key and lists the allowed ones. A value of the wrong type is refused with 400 too.
+	// At most 200 ids may be sent in one request, counted across the id lists above (`people`
+	// has its own limits and does not count), and every id in the lists above must be a valid UUID.
+	// A key this schema does not list is refused with 400; the message names the key and lists
+	// the allowed ones. A value of the wrong type is refused with 400 too.
 	//
 	// A selection that covers more than the configured number of nodes (50,000 by default),
 	// or that touches a source still being prepared for folder-level search, is refused:
@@ -144,7 +218,7 @@ type AgentRegenerateRequest struct {
 	// whose `code` is `selection_too_large` or `selection_not_ready` and whose `message`
 	// says what to change. No model call is made for such a turn.
 	//
-	Filters *Filters `json:"filters,omitzero"`
+	Filters optionalnullable.OptionalNullable[Filters] `json:"filters,omitzero"`
 	// The answers to the question card this reply followed, in the form
 	// the app sends them (`User selections:` followed by one
 	// `N. "question" → answer` line each). When present, the turn is
@@ -180,13 +254,17 @@ type AgentRegenerateRequest struct {
 	CurrentTime *time.Time `json:"currentTime,omitzero"`
 	// Optional list of tool identifiers (fully-qualified action names
 	// such as `jira.create_issue`) the agent may invoke when
-	// regenerating. Applicable only in agent chat modes. Regenerating
+	// regenerating. When omitted the agent may use any configured tool;
+	// an empty list leaves out all of them. A chat in a project never gets
+	// more than the project's own tools.
+	// Applicable only in agent chat modes. Regenerating
 	// in the assistant's agent mode, web search is not governed by this
 	// list; `agentCapabilities.webSearch` turns it on or off.
 	// Regenerating a named agent's message (`AgentRegenerateRequest`),
 	// a list that leaves out `web_search` turns off the agent's web
 	// search for the turn, even when `agentCapabilities.webSearch` is
-	// true.
+	// true. `agentCapabilities.actions` set to `false` leaves out every
+	// toolset and MCP tool, whatever this list names.
 	//
 	Tools []string `json:"tools,omitzero"`
 	// AG-UI is the only supported wire protocol. When present must be
@@ -205,14 +283,24 @@ type AgentRegenerateRequest struct {
 	// `Tool approval: allow` or `Tool approval: deny`, and the request carries on the turn that
 	// stopped on the card: the saved call runs (when allowed) and its result answers the call
 	// the model made, in the same reply. The call is the one saved server-side when the card was
-	// shown (answerable for 15 minutes, settled once, bound to the asking user and
+	// shown (answerable for 60 minutes, settled once, bound to the asking user and
 	// conversation); only its id and the answer travel here. A reply that answered a card
 	// can't be regenerated.
 	//
 	ToolApproval *ToolApprovalAnswer `json:"toolApproval,omitzero"`
-	// Client-generated identifier for this regeneration run. Send it
+	// Client-generated identifier for this regeneration. Send it
 	// here to enable `POST .../cancel {runId}` while it is still
 	// generating.
+	// It names the turn, not the run: when the durable harness serves
+	// the turn the server names the run itself (the `runId` in the
+	// stream's `conversation_created` and `RUN_STARTED` frames), and
+	// either id stops it. The same request sent again with the same
+	// `runId` is the same turn, not a second one: for an hour it is
+	// refused with `409`, unless the durable harness
+	// serves the turn. A request that was itself refused leaves its
+	// `runId` free. It is scoped to the
+	// caller: another user or org sending the same value gets a turn of
+	// its own and can stop nothing of yours.
 	//
 	RunID *string `json:"runId,omitzero"`
 }
@@ -228,6 +316,41 @@ func (a *AgentRegenerateRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (a *AgentRegenerateRequest) GetNoSources() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.NoSources
+}
+
+func (a *AgentRegenerateRequest) GetCreatedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedAfter
+}
+
+func (a *AgentRegenerateRequest) GetCreatedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedBefore
+}
+
+func (a *AgentRegenerateRequest) GetModifiedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedAfter
+}
+
+func (a *AgentRegenerateRequest) GetModifiedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedBefore
+}
+
 func (a *AgentRegenerateRequest) GetQuery() *string {
 	if a == nil {
 		return nil
@@ -235,14 +358,14 @@ func (a *AgentRegenerateRequest) GetQuery() *string {
 	return a.Query
 }
 
-func (a *AgentRegenerateRequest) GetAttachments() []ChatAttachmentRef {
+func (a *AgentRegenerateRequest) GetAttachments() []ChatAttachmentRefInput {
 	if a == nil {
 		return nil
 	}
 	return a.Attachments
 }
 
-func (a *AgentRegenerateRequest) GetFilters() *Filters {
+func (a *AgentRegenerateRequest) GetFilters() optionalnullable.OptionalNullable[Filters] {
 	if a == nil {
 		return nil
 	}

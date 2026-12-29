@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // ChatAttachmentRefSource - How the attachment was produced: a file upload, or text pasted into the
@@ -44,6 +44,10 @@ type ChatAttachmentRef struct {
 	Extension *string `json:"extension,omitzero"`
 	// Optional synthetic record id used by the graph layer.
 	VirtualRecordID *string `json:"virtualRecordId,omitzero"`
+	// Set by the server when the upload was erased with another conversation
+	// that carried it; the attachment can no longer be opened. Never sent by clients.
+	//
+	Removed *bool `json:"removed,omitzero"`
 	// How the attachment was produced: a file upload, or text pasted into the
 	// composer and sent as a file. Stored on the saved message as sent.
 	//
@@ -96,7 +100,76 @@ func (c *ChatAttachmentRef) GetVirtualRecordID() *string {
 	return c.VirtualRecordID
 }
 
+func (c *ChatAttachmentRef) GetRemoved() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.Removed
+}
+
 func (c *ChatAttachmentRef) GetSource() *ChatAttachmentRefSource {
+	if c == nil {
+		return nil
+	}
+	return c.Source
+}
+
+// ChatAttachmentRefInput - Reference to an attachment produced by `POST /conversations/attachments/upload`
+// (or the equivalent agent route). Include in create/stream/message bodies
+// so the turn is sent with uploaded files.
+type ChatAttachmentRefInput struct {
+	// Attachment record id returned from the upload endpoint.
+	RecordID string `json:"recordId"`
+	// Original display name of the file when known.
+	RecordName *string `json:"recordName,omitzero"`
+	// MIME type of the uploaded file.
+	MimeType *string `json:"mimeType,omitzero"`
+	// File extension (e.g. `pdf`).
+	Extension *string `json:"extension,omitzero"`
+	// Optional synthetic record id used by the graph layer.
+	VirtualRecordID *string `json:"virtualRecordId,omitzero"`
+	// How the attachment was produced: a file upload, or text pasted into the
+	// composer and sent as a file. Stored on the saved message as sent.
+	//
+	Source *ChatAttachmentRefSource `json:"source,omitzero"`
+}
+
+func (c *ChatAttachmentRefInput) GetRecordID() string {
+	if c == nil {
+		return ""
+	}
+	return c.RecordID
+}
+
+func (c *ChatAttachmentRefInput) GetRecordName() *string {
+	if c == nil {
+		return nil
+	}
+	return c.RecordName
+}
+
+func (c *ChatAttachmentRefInput) GetMimeType() *string {
+	if c == nil {
+		return nil
+	}
+	return c.MimeType
+}
+
+func (c *ChatAttachmentRefInput) GetExtension() *string {
+	if c == nil {
+		return nil
+	}
+	return c.Extension
+}
+
+func (c *ChatAttachmentRefInput) GetVirtualRecordID() *string {
+	if c == nil {
+		return nil
+	}
+	return c.VirtualRecordID
+}
+
+func (c *ChatAttachmentRefInput) GetSource() *ChatAttachmentRefSource {
 	if c == nil {
 		return nil
 	}

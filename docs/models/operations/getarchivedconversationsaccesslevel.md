@@ -8,7 +8,7 @@ their entry in `sharedWith`, or `read` by default.
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 )
 
 value := operations.GetArchivedConversationsAccessLevelRead

@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 	"time"
 )
 
@@ -70,7 +70,10 @@ type OAuthAppResponse struct {
 	// token's by its owner. Search, chat, agent chat and every record read by
 	// id stay inside it, and inside the connecting user's own permissions.
 	// Omit it for everything the user can see. Sent, it must name at least one id and at
-	// most 50 in all, since it is signed into every token the app gets.
+	// most 50 in all, since it is signed into every token the app gets. A
+	// personal access token's owner can change its limit later with
+	// `PATCH /personal-access-tokens/{tokenId}`; the stored limit, not the
+	// signed one, is then what the token can reach.
 	//
 	KnowledgeLimit *KnowledgeLimit `json:"knowledgeLimit,omitzero"`
 	// The service account this app's own `client_credentials` tokens act as.
@@ -81,6 +84,12 @@ type OAuthAppResponse struct {
 	// still has to move.
 	//
 	TokenIdentityUserID *string `json:"tokenIdentityUserId,omitzero"`
+	// Id of the user who registered the app and manages it. When that user is deleted, the admin who deleted them.
+	CreatedBy string `json:"createdBy"`
+	// Full name of `createdBy`. Only on an org admin's `GET /oauth-clients`.
+	CreatedByName *string `json:"createdByName,omitzero"`
+	// Email address of `createdBy`. Only on an org admin's `GET /oauth-clients`.
+	CreatedByEmail *string `json:"createdByEmail,omitzero"`
 	// Creation timestamp
 	CreatedAt time.Time `json:"createdAt"`
 	// Last update timestamp
@@ -215,6 +224,27 @@ func (o *OAuthAppResponse) GetTokenIdentityUserID() *string {
 		return nil
 	}
 	return o.TokenIdentityUserID
+}
+
+func (o *OAuthAppResponse) GetCreatedBy() string {
+	if o == nil {
+		return ""
+	}
+	return o.CreatedBy
+}
+
+func (o *OAuthAppResponse) GetCreatedByName() *string {
+	if o == nil {
+		return nil
+	}
+	return o.CreatedByName
+}
+
+func (o *OAuthAppResponse) GetCreatedByEmail() *string {
+	if o == nil {
+		return nil
+	}
+	return o.CreatedByEmail
 }
 
 func (o *OAuthAppResponse) GetCreatedAt() time.Time {

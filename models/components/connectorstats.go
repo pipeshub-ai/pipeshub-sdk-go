@@ -3,7 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // ConnectorStatsOrigin - Where the records come from; `CONNECTOR` for a connector.
@@ -139,6 +140,33 @@ func (b *ByRecordType) GetEntitiesStatus() map[string]int64 {
 	return b.EntitiesStatus
 }
 
+type ByReason struct {
+	IndexingStatus *string                                   `json:"indexingStatus,omitzero"`
+	Reason         optionalnullable.OptionalNullable[string] `json:"reason,omitzero"`
+	Count          *int64                                    `json:"count,omitzero"`
+}
+
+func (b *ByReason) GetIndexingStatus() *string {
+	if b == nil {
+		return nil
+	}
+	return b.IndexingStatus
+}
+
+func (b *ByReason) GetReason() optionalnullable.OptionalNullable[string] {
+	if b == nil {
+		return nil
+	}
+	return b.Reason
+}
+
+func (b *ByReason) GetCount() *int64 {
+	if b == nil {
+		return nil
+	}
+	return b.Count
+}
+
 type Data struct {
 	OrgID       string `json:"orgId"`
 	ConnectorID string `json:"connectorId"`
@@ -147,6 +175,23 @@ type Data struct {
 	Stats  Stats                `json:"stats"`
 	// The same counts per record type; empty before the first sync.
 	ByRecordType []ByRecordType `json:"byRecordType"`
+	// Why records are not searchable: counts per indexing status and the
+	// stored plain-language reason, largest first, at most twenty groups.
+	// Covers FAILED, AUTO_INDEX_OFF, FILE_TYPE_NOT_SUPPORTED, EMPTY,
+	// ENABLE_MULTIMODAL_MODELS, SKIPPED, PAUSED and PASSWORD_PROTECTED.
+	//
+	ByReason []ByReason `json:"byReason,omitzero"`
+}
+
+func (d Data) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(d, "", false)
+}
+
+func (d *Data) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &d, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (d *Data) GetOrgID() string {
@@ -182,6 +227,13 @@ func (d *Data) GetByRecordType() []ByRecordType {
 		return []ByRecordType{}
 	}
 	return d.ByRecordType
+}
+
+func (d *Data) GetByReason() []ByReason {
+	if d == nil {
+		return nil
+	}
+	return d.ByReason
 }
 
 // ConnectorStats - Statistics for a connector's records

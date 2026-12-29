@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // ConnectorStoredConfigAuth - Auth fields for the instance's auth type, keyed by field name
@@ -12,11 +12,10 @@ type ConnectorStoredConfigAuth struct {
 	AuthType *ConnectorAuthType `json:"authType,omitzero"`
 	// Set by the server to the instance's connector type
 	ConnectorType *string `json:"connectorType,omitzero"`
-	// Scope determines visibility and access control for connectors:<br>
-	// <ul>
-	// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-	// <li><code>personal</code> - Private to the creating user only</li>
-	// </ul>
+	// Scope determines visibility and access control for connectors:
+	//
+	// - `team` - Available to all users in the organization (admin-only creation)
+	// - `personal` - Private to the creating user only
 	//
 	ConnectorScope *ConnectorScope `json:"connectorScope,omitzero"`
 	// The shared OAuth app the instance signs in with

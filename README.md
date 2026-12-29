@@ -44,7 +44,7 @@ The client signs in with either a [personal access token](https://docs.pipeshub.
 
 To add the SDK as a dependency to your project:
 ```bash
-go get github.com/pipeshub-ai/pipeshub-sdk-go/v2
+go get github.com/pipeshub-ai/pipeshub-sdk-go/v3
 ```
 <!-- End SDK Installation [installation] -->
 
@@ -58,8 +58,8 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 	"os"
 )
@@ -105,8 +105,8 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 	"os"
 )
@@ -141,10 +141,9 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
-	"os"
 )
 
 func main() {
@@ -152,9 +151,7 @@ func main() {
 
 	s := pipeshub.New()
 
-	res, err := s.UserAccount.RefreshToken(ctx, operations.RefreshTokenSecurity{
-		ScopedToken: os.Getenv("PIPESHUB_SCOPED_TOKEN"),
-	})
+	res, err := s.UserAccount.RefreshToken(ctx, operations.RefreshTokenSecurity{})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -180,9 +177,9 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 	"os"
 )
@@ -235,9 +232,9 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"log"
 	"models/operations"
 )
@@ -276,9 +273,9 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"log"
 )
 
@@ -322,13 +319,13 @@ By Default, an API error will return `apierrors.APIError`. When custom error res
 
 For example, the `OauthToken` function may return the following errors:
 
-| Error Type                                    | Status Code | Content Type     |
-| --------------------------------------------- | ----------- | ---------------- |
-| apierrors.BadRequest                          | 400         | application/json |
-| apierrors.OAuthErrorResponse                  | 401         | application/json |
-| apierrors.OAuthClientManagementRateLimitError | 429         | application/json |
-| apierrors.ErrorResponse                       | 500         | application/json |
-| apierrors.APIError                            | 4XX, 5XX    | \*/\*            |
+| Error Type                              | Status Code | Content Type     |
+| --------------------------------------- | ----------- | ---------------- |
+| apierrors.OauthTokenBadRequest          | 400         | application/json |
+| apierrors.OAuthErrorResponse            | 401, 429    | application/json |
+| apierrors.OauthTokenInternalServerError | 500         | application/json |
+| apierrors.OAuthErrorResponse            | 503         | application/json |
+| apierrors.APIError                      | 4XX, 5XX    | \*/\*            |
 
 ### Example
 
@@ -338,9 +335,9 @@ package main
 import (
 	"context"
 	"errors"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 )
 
@@ -354,7 +351,7 @@ func main() {
 	})
 	if err != nil {
 
-		var e *apierrors.BadRequest
+		var e *apierrors.OauthTokenBadRequest
 		if errors.As(err, &e) {
 			// handle error
 			log.Fatal(e.Error())
@@ -366,13 +363,13 @@ func main() {
 			log.Fatal(e.Error())
 		}
 
-		var e *apierrors.OAuthClientManagementRateLimitError
+		var e *apierrors.OauthTokenInternalServerError
 		if errors.As(err, &e) {
 			// handle error
 			log.Fatal(e.Error())
 		}
 
-		var e *apierrors.ErrorResponse
+		var e *apierrors.OAuthErrorResponse
 		if errors.As(err, &e) {
 			// handle error
 			log.Fatal(e.Error())
@@ -403,9 +400,9 @@ You can override the default server globally using the `WithServerIndex(serverIn
 
 If the selected server has variables, you may override its default values using the associated option(s):
 
-| Variable       | Option                                | Default              | Description                                                                                                                                                  |
-| -------------- | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `instance_url` | `WithInstanceURL(instanceURL string)` | `"app.pipeshub.com"` | Host name, with an optional port, of a PipesHub instance served over HTTPS. For a plain-HTTP instance, such as a local one, set the full server URL instead. |
+| Variable       | Option                                | Default              | Description                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `instance_url` | `WithInstanceURL(instanceURL string)` | `"app.pipeshub.com"` | Host name, with an optional port, of a PipesHub instance served over HTTPS, without a scheme. For a plain-HTTP instance, such as a local one, replace the whole server URL (for example http://localhost:3000) instead of setting this variable. |
 
 #### Example
 
@@ -414,8 +411,8 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 )
 
@@ -448,8 +445,8 @@ package main
 
 import (
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 )
 
@@ -492,7 +489,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 )
 
 var (
@@ -595,6 +592,7 @@ d6 := types.MustDateFromString("2019-01-01") // returns types.Date and panics on
 * [CreateConnectorInstance](docs/sdks/connectorinstances/README.md#createconnectorinstance) - Create connector instance
 * [GetConnectorInstance](docs/sdks/connectorinstances/README.md#getconnectorinstance) - Get connector instance
 * [DeleteConnectorInstance](docs/sdks/connectorinstances/README.md#deleteconnectorinstance) - Delete connector instance
+* [GetConnectorDeletionStatus](docs/sdks/connectorinstances/README.md#getconnectordeletionstatus) - Get how far a connector's removal has got
 * [GetConnectorStats](docs/sdks/connectorinstances/README.md#getconnectorstats) - Get connector statistics
 * [ResyncConnector](docs/sdks/connectorinstances/README.md#resyncconnector) - Resync connector
 * [StopConnectorSync](docs/sdks/connectorinstances/README.md#stopconnectorsync) - Stop the running sync for a connector
@@ -620,6 +618,7 @@ d6 := types.MustDateFromString("2019-01-01") // returns types.Date and panics on
 * [SearchArchivedConversations](docs/sdks/conversations/README.md#searcharchivedconversations) - Search archived conversations
 * [GetConversationByID](docs/sdks/conversations/README.md#getconversationbyid) - Get conversation by ID
 * [DeleteConversationByID](docs/sdks/conversations/README.md#deleteconversationbyid) - Delete conversation
+* [PurgeTemporaryConversation](docs/sdks/conversations/README.md#purgetemporaryconversation) - Purge a temporary conversation
 * [AddMessage](docs/sdks/conversations/README.md#addmessage) - Add message (non-streaming)
 * [AddMessageStream](docs/sdks/conversations/README.md#addmessagestream) - Add message to a conversation with streaming response
 * [UpdateConversationTitle](docs/sdks/conversations/README.md#updateconversationtitle) - Update conversation title
@@ -644,9 +643,9 @@ d6 := types.MustDateFromString("2019-01-01") // returns types.Date and panics on
 * [UpdateRecord](docs/sdks/knowledgebase/README.md#updaterecord) - Update record
 * [UpdateRecordForm](docs/sdks/knowledgebase/README.md#updaterecordform) - Update record
 * [DeleteRecord](docs/sdks/knowledgebase/README.md#deleterecord) - Delete record
-* [RestoreRecord](docs/sdks/knowledgebase/README.md#restorerecord) - Restore a deleted record
-* [RestoreRecords](docs/sdks/knowledgebase/README.md#restorerecords) - Restore several deleted records
-* [ListTrash](docs/sdks/knowledgebase/README.md#listtrash) - List a collection's recently deleted items
+* [~~RestoreRecord~~](docs/sdks/knowledgebase/README.md#restorerecord) - Restore a deleted record :warning: **Deprecated**
+* [~~RestoreRecords~~](docs/sdks/knowledgebase/README.md#restorerecords) - Restore several deleted records :warning: **Deprecated**
+* [~~ListTrash~~](docs/sdks/knowledgebase/README.md#listtrash) - List a collection's recently deleted items :warning: **Deprecated**
 * [StreamRecordBuffer](docs/sdks/knowledgebase/README.md#streamrecordbuffer) - Stream record content
 * [CreateFolder](docs/sdks/knowledgebase/README.md#createfolder) - Create folder
 * [CreateSubfolder](docs/sdks/knowledgebase/README.md#createsubfolder) - Create subfolder
@@ -654,6 +653,7 @@ d6 := types.MustDateFromString("2019-01-01") // returns types.Date and panics on
 * [DeleteFolder](docs/sdks/knowledgebase/README.md#deletefolder) - Delete folder
 * [UploadRecords](docs/sdks/knowledgebase/README.md#uploadrecords) - Upload files to knowledge base or folder
 * [GetUploadLimits](docs/sdks/knowledgebase/README.md#getuploadlimits) - Get knowledge base upload limits
+* [GetUploadReadiness](docs/sdks/knowledgebase/README.md#getuploadreadiness) - Check that files can be uploaded
 * [ReindexRecord](docs/sdks/knowledgebase/README.md#reindexrecord) - Reindex single record
 * [ReindexRecordGroup](docs/sdks/knowledgebase/README.md#reindexrecordgroup) - Reindex record group
 * [MoveRecord](docs/sdks/knowledgebase/README.md#moverecord) - Move record to another location
@@ -715,6 +715,7 @@ d6 := types.MustDateFromString("2019-01-01") // returns types.Date and panics on
 * [ListPersonalAccessTokens](docs/sdks/personalaccesstokens/README.md#listpersonalaccesstokens) - List your own personal access tokens
 * [CreatePersonalAccessToken](docs/sdks/personalaccesstokens/README.md#createpersonalaccesstoken) - Create a personal access token
 * [ListPersonalAccessTokenScopes](docs/sdks/personalaccesstokens/README.md#listpersonalaccesstokenscopes) - List scopes available for a new personal access token
+* [UpdatePersonalAccessTokenKnowledgeLimit](docs/sdks/personalaccesstokens/README.md#updatepersonalaccesstokenknowledgelimit) - Change what one of your own personal access tokens can see
 * [RevokePersonalAccessToken](docs/sdks/personalaccesstokens/README.md#revokepersonalaccesstoken) - Revoke one of your own personal access tokens
 * [AdminListPersonalAccessTokens](docs/sdks/personalaccesstokens/README.md#adminlistpersonalaccesstokens) - Admin: list every active personal access token in the org
 * [AdminRevokePersonalAccessToken](docs/sdks/personalaccesstokens/README.md#adminrevokepersonalaccesstoken) - Admin: revoke any user's personal access token by id
@@ -729,6 +730,9 @@ d6 := types.MustDateFromString("2019-01-01") // returns types.Date and panics on
 * [DeleteSearchByID](docs/sdks/semanticsearch/README.md#deletesearchbyid) - Delete search by ID
 * [ArchiveSearch](docs/sdks/semanticsearch/README.md#archivesearch) - Archive a search
 * [UnarchiveSearch](docs/sdks/semanticsearch/README.md#unarchivesearch) - Unarchive a search
+* [GrepRecords](docs/sdks/semanticsearch/README.md#greprecords) - Find an exact string or regular expression
+* [SearchEntities](docs/sdks/semanticsearch/README.md#searchentities) - Search knowledge-graph entities
+* [EntityNeighbors](docs/sdks/semanticsearch/README.md#entityneighbors) - Get an entity's records, related entities and relation types
 
 ### [UserAccount](docs/sdks/useraccount/README.md)
 

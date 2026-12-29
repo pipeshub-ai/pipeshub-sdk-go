@@ -5,11 +5,16 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
-// GetAgentConversationByIDSortBy - Field to sort messages by
+// GetAgentConversationByIDSortBy - How the page's messages are ordered. `createdAt`, the default,
+// keeps the order the messages are stored in, which is the order of
+// the conversation. Their timestamps are not compared: in a private
+// copy of a shared chat, the stand-in for another person's turn
+// carries the time of the copy. `messageType` and `content` sort
+// the page by that field.
 type GetAgentConversationByIDSortBy string
 
 const (
@@ -39,7 +44,7 @@ func (e *GetAgentConversationByIDSortBy) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// GetAgentConversationByIDMessageType - Filter messages by type. An empty value is read as not sent.
+// GetAgentConversationByIDMessageType - Has no effect: every message of the page is returned. An empty value is read as not sent.
 type GetAgentConversationByIDMessageType string
 
 const (
@@ -85,25 +90,40 @@ type GetAgentConversationByIDRequest struct {
 	Page *int64 `default:"1" queryParam:"style=form,explode=true,name=page"`
 	// Number of messages per page
 	Limit *int64 `default:"20" queryParam:"style=form,explode=true,name=limit"`
-	// Field to sort messages by
+	// How the page's messages are ordered. `createdAt`, the default,
+	// keeps the order the messages are stored in, which is the order of
+	// the conversation. Their timestamps are not compared: in a private
+	// copy of a shared chat, the stand-in for another person's turn
+	// carries the time of the copy. `messageType` and `content` sort
+	// the page by that field.
+	//
 	SortBy *GetAgentConversationByIDSortBy `default:"createdAt" queryParam:"style=form,explode=true,name=sortBy"`
-	// Sort direction. `asc` sorts ascending; any other value, including
-	// an unrecognised one, is read as `desc` and is not refused.
+	// Accepted, and returned in the response's `filters`, where any value
+	// other than `asc`, including an unrecognised one, is read as `desc`
+	// and is not refused. It does not change the order of the page:
+	// `createdAt` keeps the stored order whichever direction is asked
+	// for, and `messageType` and `content` sort ascending.
 	//
 	SortOrder *string `default:"desc" queryParam:"style=form,explode=true,name=sortOrder"`
-	// Filter messages created on or after this date, as an ISO 8601 date
+	// Has no effect: every message of the page is returned. An ISO 8601 date
 	// or date-time. The validator accepts any string JavaScript `Date` can
 	// parse (so also forms like `May 1 2020` or `2999/01/01`); one it
 	// cannot parse returns HTTP 400. An empty value is read as not sent.
 	//
+	//
+	// Deprecated: This will be removed in a future release, please migrate away from it as soon as possible.
 	StartDate *string `queryParam:"style=form,explode=true,name=startDate"`
-	// Filter messages created on or before this date, as an ISO 8601 date
+	// Has no effect: every message of the page is returned. An ISO 8601 date
 	// or date-time. The validator accepts any string JavaScript `Date` can
 	// parse (so also forms like `May 1 2020` or `2999/01/01`); one it
 	// cannot parse returns HTTP 400. An empty value is read as not sent.
 	//
+	//
+	// Deprecated: This will be removed in a future release, please migrate away from it as soon as possible.
 	EndDate *string `queryParam:"style=form,explode=true,name=endDate"`
-	// Filter messages by type. An empty value is read as not sent.
+	// Has no effect: every message of the page is returned. An empty value is read as not sent.
+	//
+	// Deprecated: This will be removed in a future release, please migrate away from it as soon as possible.
 	MessageType *GetAgentConversationByIDMessageType `queryParam:"style=form,explode=true,name=messageType"`
 }
 

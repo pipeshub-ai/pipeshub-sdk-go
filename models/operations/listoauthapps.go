@@ -5,8 +5,8 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // ListOAuthAppsStatus - Filter by status. `revoked` always yields an empty page, because an app only becomes revoked by being deleted and deleted apps are never listed.
@@ -50,6 +50,8 @@ type ListOAuthAppsRequest struct {
 	Status *ListOAuthAppsStatus `queryParam:"style=form,explode=true,name=status"`
 	// Search by app name or description (case-insensitive)
 	Search *string `queryParam:"style=form,explode=true,name=search"`
+	// Only apps created by this user (24-character hex id). A member gets an empty page for anyone but themselves.
+	CreatedBy *string `queryParam:"style=form,explode=true,name=createdBy"`
 }
 
 func (l ListOAuthAppsRequest) MarshalJSON() ([]byte, error) {
@@ -89,6 +91,13 @@ func (l *ListOAuthAppsRequest) GetSearch() *string {
 		return nil
 	}
 	return l.Search
+}
+
+func (l *ListOAuthAppsRequest) GetCreatedBy() *string {
+	if l == nil {
+		return nil
+	}
+	return l.CreatedBy
 }
 
 type ListOAuthAppsResponse struct {

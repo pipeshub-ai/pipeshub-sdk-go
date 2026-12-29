@@ -5,8 +5,36 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
+
+// SemanticSearchRequestCodeVectorScope - Experiment, for measuring retrieval on source code. `units` (the default, also when left out) searches every point an indexed code file has: one per function or class, plus the file's summary. `summary` searches a code file by its summary alone; the symbols inside it are not matched. Other records are searched the same either way, and what you may read does not change: the option only narrows the search. It applies to the semantic search, not to keyword (grep) or knowledge-graph results. Until the code files already indexed have been prepared for it (a one-time job the indexing service runs after an upgrade), `summary` is refused rather than answered in part: `/search` and `/retrieve` and the non-streaming chat routes answer 422 with a message, and a chat stream ends with an error frame whose `code` is `code_vector_scope_not_ready`. Search without the option meanwhile. Text points of a code file written before block types were recorded are also left out of a `summary` search. Indexing the record again does not bring them back, because a block whose content is unchanged keeps its points: they come back only if that record's points are deleted before it is indexed again, or if the deployment keeps the old copy served while a re-index writes a new one (`INDEXING_KEEP_OLD_COPY`), which writes every point afresh.
+type SemanticSearchRequestCodeVectorScope string
+
+const (
+	SemanticSearchRequestCodeVectorScopeUnits   SemanticSearchRequestCodeVectorScope = "units"
+	SemanticSearchRequestCodeVectorScopeSummary SemanticSearchRequestCodeVectorScope = "summary"
+)
+
+func (e SemanticSearchRequestCodeVectorScope) ToPointer() *SemanticSearchRequestCodeVectorScope {
+	return &e
+}
+func (e *SemanticSearchRequestCodeVectorScope) UnmarshalJSON(data []byte) error {
+	var v string
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	switch v {
+	case "units":
+		fallthrough
+	case "summary":
+		*e = SemanticSearchRequestCodeVectorScope(v)
+		return nil
+	default:
+		return fmt.Errorf("invalid value for SemanticSearchRequestCodeVectorScope: %v", v)
+	}
+}
 
 // Timeline - Search a span of time period by period instead of ranking matches over the whole
 // span, for questions such as "how did this evolve" or "what changed between March
@@ -80,12 +108,24 @@ func (e *Timeline) UnmarshalJSON(data []byte) error {
 // `searchResponse.outsideDates`. With the setting off, no such search runs and
 // `outsideDates` is omitted.
 type SemanticSearchRequest struct {
+	// Inside a project: the caller turned every one of the project's
+	// sources off. Empty `filters` then search only the project's own
+	// uploaded files instead of its whole scope. Left out, empty
+	// `filters` in a project mean the whole project. Ignored outside a
+	// project.
+	//
+	NoSources *bool `json:"noSources,omitzero"`
 	// Natural language search query. The system understands
-	// semantic meaning, not just keywords. A query containing HTML
-	// markup or a printf-style format specifier (`%s`, `%x`, `%n`) is
-	// refused with `400` `HTTP_BAD_REQUEST`.
+	// semantic meaning, not just keywords. Surrounding whitespace is
+	// trimmed; a blank query is refused with `400`. Markup such as `<id>`
+	// and printf-style text such as `%s` are free text here and are not
+	// refused.
 	//
 	Query string `json:"query"`
+	// `null`, for `filters` or for any source list in it, means not given: the request runs as
+	// if it were left out. On an agent turn that is the agent's own knowledge of that kind.
+	// An empty list keeps its meaning: none of that kind. A `null` `people` is refused.
+	//
 	// What retrieval is narrowed to for a turn: whole apps, and selections below app
 	// level (record groups, folders, records). The keys are a union. For **org assistant**
 	// chat streams, send explicit lists. For **agent** chat streams, send explicit id lists,
@@ -98,9 +138,10 @@ type SemanticSearchRequest struct {
 	// them. A selected node that does not exist or that the caller cannot read contributes
 	// nothing; when nothing valid remains the turn searches nothing. `/search` answers 404
 	// for that; a chat turn is not failed, its search simply finds nothing.
-	// At most 200 ids may be sent in one request, counted across all keys, and every id must
-	// be a valid UUID. A key this schema does not list is refused with 400; the message names
-	// the key and lists the allowed ones. A value of the wrong type is refused with 400 too.
+	// At most 200 ids may be sent in one request, counted across the id lists above (`people`
+	// has its own limits and does not count), and every id in the lists above must be a valid UUID.
+	// A key this schema does not list is refused with 400; the message names the key and lists
+	// the allowed ones. A value of the wrong type is refused with 400 too.
 	//
 	// A selection that covers more than the configured number of nodes (50,000 by default),
 	// or that touches a source still being prepared for folder-level search, is refused:
@@ -109,7 +150,7 @@ type SemanticSearchRequest struct {
 	// whose `code` is `selection_too_large` or `selection_not_ready` and whose `message`
 	// says what to change. No model call is made for such a turn.
 	//
-	Filters *Filters `json:"filters,omitzero"`
+	Filters optionalnullable.OptionalNullable[Filters] `json:"filters,omitzero"`
 	// For a ranked search, the maximum number of passages (entries of `searchResults`) the
 	// response holds, counted after query expansion and section expansion, so it holds at
 	// any number of queries. `records` lists only the records those passages come from. A
@@ -148,6 +189,8 @@ type SemanticSearchRequest struct {
 	// as an agent. The results can differ from a search with the rewrite.
 	//
 	RewriteQuery *bool `default:"true" json:"rewriteQuery"`
+	// Experiment, for measuring retrieval on source code. `units` (the default, also when left out) searches every point an indexed code file has: one per function or class, plus the file's summary. `summary` searches a code file by its summary alone; the symbols inside it are not matched. Other records are searched the same either way, and what you may read does not change: the option only narrows the search. It applies to the semantic search, not to keyword (grep) or knowledge-graph results. Until the code files already indexed have been prepared for it (a one-time job the indexing service runs after an upgrade), `summary` is refused rather than answered in part: `/search` and `/retrieve` and the non-streaming chat routes answer 422 with a message, and a chat stream ends with an error frame whose `code` is `code_vector_scope_not_ready`. Search without the option meanwhile. Text points of a code file written before block types were recorded are also left out of a `summary` search. Indexing the record again does not bring them back, because a block whose content is unchanged keeps its points: they come back only if that record's points are deleted before it is indexed again, or if the deployment keeps the old copy served while a re-index writes a new one (`INDEXING_KEEP_OLD_COPY`), which writes every point afresh.
+	CodeVectorScope *SemanticSearchRequestCodeVectorScope `json:"codeVectorScope,omitzero"`
 	// Search a span of time period by period instead of ranking matches over the whole
 	// span, for questions such as "how did this evolve" or "what changed between March
 	// and May". A plain search returns the best matches overall, which bunch around one
@@ -179,6 +222,18 @@ type SemanticSearchRequest struct {
 	// ignores it and saves the search.
 	//
 	SaveHistory *bool `default:"true" json:"saveHistory"`
+	// Search inside a project: only the project's sources (its connectors,
+	// collections, record groups and records) and its own uploaded files are
+	// searched, as in a chat in the project. `filters` can then only narrow
+	// that scope; an id outside it is dropped, and a record group, folder or
+	// record the project does not list itself is dropped too. Left out, the
+	// search is not limited to a project.
+	// The caller needs at least viewer access, checked as for starting a chat
+	// in the project: a project the caller cannot see answers `404`, an
+	// archived one `409`, and with Projects turned off, `403`. An OAuth token
+	// or PAT also needs `project:read`.
+	//
+	ProjectID *string `json:"projectId,omitzero"`
 }
 
 func (s SemanticSearchRequest) MarshalJSON() ([]byte, error) {
@@ -192,6 +247,13 @@ func (s *SemanticSearchRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (s *SemanticSearchRequest) GetNoSources() *bool {
+	if s == nil {
+		return nil
+	}
+	return s.NoSources
+}
+
 func (s *SemanticSearchRequest) GetQuery() string {
 	if s == nil {
 		return ""
@@ -199,7 +261,7 @@ func (s *SemanticSearchRequest) GetQuery() string {
 	return s.Query
 }
 
-func (s *SemanticSearchRequest) GetFilters() *Filters {
+func (s *SemanticSearchRequest) GetFilters() optionalnullable.OptionalNullable[Filters] {
 	if s == nil {
 		return nil
 	}
@@ -248,6 +310,13 @@ func (s *SemanticSearchRequest) GetRewriteQuery() *bool {
 	return s.RewriteQuery
 }
 
+func (s *SemanticSearchRequest) GetCodeVectorScope() *SemanticSearchRequestCodeVectorScope {
+	if s == nil {
+		return nil
+	}
+	return s.CodeVectorScope
+}
+
 func (s *SemanticSearchRequest) GetTimeline() *Timeline {
 	if s == nil {
 		return nil
@@ -260,4 +329,11 @@ func (s *SemanticSearchRequest) GetSaveHistory() *bool {
 		return nil
 	}
 	return s.SaveHistory
+}
+
+func (s *SemanticSearchRequest) GetProjectID() *string {
+	if s == nil {
+		return nil
+	}
+	return s.ProjectID
 }

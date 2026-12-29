@@ -6,7 +6,7 @@ Where in the connector panel it is done; authenticate opens the Authenticate tab
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.ActionAuthenticate

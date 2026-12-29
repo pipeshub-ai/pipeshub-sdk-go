@@ -3,26 +3,29 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
 // UpdateRecordResponseSchemaRecord - The record's graph document as stored after the update.
 type UpdateRecordResponseSchemaRecord struct {
-	RecordName                  optionalnullable.OptionalNullable[string]  `json:"recordName,omitzero"`
-	ExternalRecordID            optionalnullable.OptionalNullable[string]  `json:"externalRecordId,omitzero"`
-	RecordType                  optionalnullable.OptionalNullable[string]  `json:"recordType,omitzero"`
-	Origin                      optionalnullable.OptionalNullable[string]  `json:"origin,omitzero"`
-	CreatedAtTimestamp          optionalnullable.OptionalNullable[float64] `json:"createdAtTimestamp,omitzero"`
-	ConnectorID                 optionalnullable.OptionalNullable[string]  `json:"connectorId,omitzero"`
-	OrgID                       optionalnullable.OptionalNullable[string]  `json:"orgId,omitzero"`
-	UpdatedAtTimestamp          optionalnullable.OptionalNullable[float64] `json:"updatedAtTimestamp,omitzero"`
-	ExternalGroupID             optionalnullable.OptionalNullable[string]  `json:"externalGroupId,omitzero"`
-	ExternalParentID            optionalnullable.OptionalNullable[string]  `json:"externalParentId,omitzero"`
-	ExternalRevisionID          optionalnullable.OptionalNullable[string]  `json:"externalRevisionId,omitzero"`
-	ExternalRootGroupID         optionalnullable.OptionalNullable[string]  `json:"externalRootGroupId,omitzero"`
-	RecordGroupID               optionalnullable.OptionalNullable[string]  `json:"recordGroupId,omitzero"`
+	RecordName          optionalnullable.OptionalNullable[string]  `json:"recordName,omitzero"`
+	ExternalRecordID    optionalnullable.OptionalNullable[string]  `json:"externalRecordId,omitzero"`
+	RecordType          optionalnullable.OptionalNullable[string]  `json:"recordType,omitzero"`
+	Origin              optionalnullable.OptionalNullable[string]  `json:"origin,omitzero"`
+	CreatedAtTimestamp  optionalnullable.OptionalNullable[float64] `json:"createdAtTimestamp,omitzero"`
+	ConnectorID         optionalnullable.OptionalNullable[string]  `json:"connectorId,omitzero"`
+	OrgID               optionalnullable.OptionalNullable[string]  `json:"orgId,omitzero"`
+	UpdatedAtTimestamp  optionalnullable.OptionalNullable[float64] `json:"updatedAtTimestamp,omitzero"`
+	ExternalGroupID     optionalnullable.OptionalNullable[string]  `json:"externalGroupId,omitzero"`
+	ExternalParentID    optionalnullable.OptionalNullable[string]  `json:"externalParentId,omitzero"`
+	ExternalRevisionID  optionalnullable.OptionalNullable[string]  `json:"externalRevisionId,omitzero"`
+	ExternalRootGroupID optionalnullable.OptionalNullable[string]  `json:"externalRootGroupId,omitzero"`
+	RecordGroupID       optionalnullable.OptionalNullable[string]  `json:"recordGroupId,omitzero"`
+	// The top-most record group of the record's chain, or `null` when the caller may not read it.
+	//
+	RootRecordGroupID           optionalnullable.OptionalNullable[string]  `json:"rootRecordGroupId,omitzero"`
 	Version                     optionalnullable.OptionalNullable[float64] `json:"version,omitzero"`
 	ConnectorName               optionalnullable.OptionalNullable[string]  `json:"connectorName,omitzero"`
 	MimeType                    optionalnullable.OptionalNullable[string]  `json:"mimeType,omitzero"`
@@ -32,8 +35,9 @@ type UpdateRecordResponseSchemaRecord struct {
 	SourceLastModifiedTimestamp optionalnullable.OptionalNullable[float64] `json:"sourceLastModifiedTimestamp,omitzero"`
 	IsDeleted                   optionalnullable.OptionalNullable[bool]    `json:"isDeleted,omitzero"`
 	IsArchived                  optionalnullable.OptionalNullable[bool]    `json:"isArchived,omitzero"`
-	IsVLMOcrProcessed           optionalnullable.OptionalNullable[bool]    `json:"isVLMOcrProcessed,omitzero"`
-	DeletedByUserID             optionalnullable.OptionalNullable[string]  `json:"deletedByUserId,omitzero"`
+	// True when the last indexing sent the whole document to OCR (a scanned file); pages OCR could not read are named in indexingNote. False for a document read from its text layer, including one with a few pages read by OCR, after a re-index that read the text layer, and on a new record before it is first indexed. Null or absent on a record stored without the field.
+	IsVLMOcrProcessed optionalnullable.OptionalNullable[bool]   `json:"isVLMOcrProcessed,omitzero"`
+	DeletedByUserID   optionalnullable.OptionalNullable[string] `json:"deletedByUserId,omitzero"`
 	// When the record was last brought back from the trash. Absent if it never was.
 	RestoredAtTimestamp *int64                                     `json:"restoredAtTimestamp,omitzero"`
 	ProcessingStartedAt optionalnullable.OptionalNullable[float64] `json:"processingStartedAt,omitzero"`
@@ -64,18 +68,19 @@ type UpdateRecordResponseSchemaRecord struct {
 	// `contentRev` on GET /knowledgeBase/record/{recordId}. Absent on
 	// records not indexed since pipeline stages were introduced.
 	//
-	ContentRev        optionalnullable.OptionalNullable[string]   `json:"contentRev,omitzero"`
-	PreviewRenderable optionalnullable.OptionalNullable[bool]     `json:"previewRenderable,omitzero"`
-	IsShared          optionalnullable.OptionalNullable[bool]     `json:"isShared,omitzero"`
-	IsDependentNode   optionalnullable.OptionalNullable[bool]     `json:"isDependentNode,omitzero"`
-	ParentNodeID      optionalnullable.OptionalNullable[string]   `json:"parentNodeId,omitzero"`
-	HideWeburl        optionalnullable.OptionalNullable[bool]     `json:"hideWeburl,omitzero"`
-	IsInternal        optionalnullable.OptionalNullable[bool]     `json:"isInternal,omitzero"`
-	Md5Checksum       optionalnullable.OptionalNullable[string]   `json:"md5Checksum,omitzero"`
-	SizeInBytes       optionalnullable.OptionalNullable[float64]  `json:"sizeInBytes,omitzero"`
-	Definition        optionalnullable.OptionalNullable[string]   `json:"definition,omitzero"`
-	SourceTables      optionalnullable.OptionalNullable[[]string] `json:"sourceTables,omitzero"`
-	RowCount          optionalnullable.OptionalNullable[float64]  `json:"rowCount,omitzero"`
+	ContentRev        optionalnullable.OptionalNullable[string] `json:"contentRev,omitzero"`
+	PreviewRenderable optionalnullable.OptionalNullable[bool]   `json:"previewRenderable,omitzero"`
+	IsShared          optionalnullable.OptionalNullable[bool]   `json:"isShared,omitzero"`
+	IsDependentNode   optionalnullable.OptionalNullable[bool]   `json:"isDependentNode,omitzero"`
+	ParentNodeID      optionalnullable.OptionalNullable[string] `json:"parentNodeId,omitzero"`
+	// True when the record's link in its source system must not be shown or opened (for example a storage console link or a local path). The response still carries webUrl; a client that honours this flag shows no external link for the record (where PipesHub can show the record itself, the client may offer that instead). Absent or false: the link may be shown.
+	HideWeburl   optionalnullable.OptionalNullable[bool]     `json:"hideWeburl,omitzero"`
+	IsInternal   optionalnullable.OptionalNullable[bool]     `json:"isInternal,omitzero"`
+	Md5Checksum  optionalnullable.OptionalNullable[string]   `json:"md5Checksum,omitzero"`
+	SizeInBytes  optionalnullable.OptionalNullable[float64]  `json:"sizeInBytes,omitzero"`
+	Definition   optionalnullable.OptionalNullable[string]   `json:"definition,omitzero"`
+	SourceTables optionalnullable.OptionalNullable[[]string] `json:"sourceTables,omitzero"`
+	RowCount     optionalnullable.OptionalNullable[float64]  `json:"rowCount,omitzero"`
 	// True while the record is a stub whose content has not been synced yet.
 	IsPlaceholder optionalnullable.OptionalNullable[bool] `json:"isPlaceholder,omitzero"`
 	// Where the record sits, from its source down to its parent, as
@@ -98,6 +103,11 @@ type UpdateRecordResponseSchemaRecord struct {
 	// connected app with a limit, only records inside it. Absent when there are none.
 	//
 	LinkedRecords []SemanticSearchLinkedRecord `json:"linkedRecords,omitzero"`
+	// On `records` entries only: what the record's own source metadata says of it, one fact per
+	// line, as the assistant reads it in the record's header (for example its status or the
+	// version number its source gives it). Read from this record alone. Absent when there is none.
+	//
+	HeaderDetails []string `json:"headerDetails,omitzero"`
 	// Record ID.
 	ID *string `json:"id,omitzero"`
 	// The record ID again. Present when the graph database is Neo4j.
@@ -216,6 +226,13 @@ func (u *UpdateRecordResponseSchemaRecord) GetRecordGroupID() optionalnullable.O
 		return nil
 	}
 	return u.RecordGroupID
+}
+
+func (u *UpdateRecordResponseSchemaRecord) GetRootRecordGroupID() optionalnullable.OptionalNullable[string] {
+	if u == nil {
+		return nil
+	}
+	return u.RootRecordGroupID
 }
 
 func (u *UpdateRecordResponseSchemaRecord) GetVersion() optionalnullable.OptionalNullable[float64] {
@@ -538,6 +555,13 @@ func (u *UpdateRecordResponseSchemaRecord) GetLinkedRecords() []SemanticSearchLi
 		return nil
 	}
 	return u.LinkedRecords
+}
+
+func (u *UpdateRecordResponseSchemaRecord) GetHeaderDetails() []string {
+	if u == nil {
+		return nil
+	}
+	return u.HeaderDetails
 }
 
 func (u *UpdateRecordResponseSchemaRecord) GetID() *string {

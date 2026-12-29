@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"net/http"
 	"net/url"
 )
@@ -40,14 +40,16 @@ func newWebSearch(rootSDK *Pipeshub, sdkConfig config.SDKConfiguration, hooks *h
 //
 // **API keys:** for anyone who isn't an org admin, each provider's `configuration.apiKey`
 // comes back as the placeholder `****************`, and so does `configuration.baseUrl`
-// (admins always get the stored address). Admins get the stored key, unless the
-// server hides secrets from everyone (`HIDE_SECRET_CONFIG=true`). When updating a provider,
+// (admins always get the stored address). Admins get the stored key masked too,
+// unless the server sets `HIDE_SECRET_CONFIG=false` or they reveal it. When updating a provider,
 // sending the placeholder back keeps the stored key.
 //
-// The built-in `duckduckgo` entry (never stored, empty `configuration`) is always listed
-// first; it is the default when no stored provider is. With nothing stored, `message` is
-// `No web search providers found` and the settings are the defaults. Of the query
-// string only `reveal` is read.
+// Only stored providers are listed. `configured` is true when a stored provider that can
+// search is marked default; until then web search is off for chat and for agents that
+// have no provider of their own, and the UI asks an admin to set it up. DuckDuckGo is
+// listed only after an admin chose it. With nothing stored, `message` is
+// `No web search providers found`, `providers` is empty and the settings are the
+// defaults. Of the query string only `reveal` is read.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *WebSearch) GetWebSearchProviders(ctx context.Context, reveal *components.RevealStoredSecrets, opts ...operations.Option) (*operations.GetWebSearchProvidersResponse, error) {
@@ -268,6 +270,8 @@ func (s *WebSearch) GetWebSearchProviders(ctx context.Context, reveal *component
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)

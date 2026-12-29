@@ -12,6 +12,7 @@ const (
 	ConnectorAuthTypeBearerToken       ConnectorAuthType = "BEARER_TOKEN"
 	ConnectorAuthTypeBasicAuth         ConnectorAuthType = "BASIC_AUTH"
 	ConnectorAuthTypeAccessKey         ConnectorAuthType = "ACCESS_KEY"
+	ConnectorAuthTypeKeyPair           ConnectorAuthType = "KEY_PAIR"
 	ConnectorAuthTypeIamRole           ConnectorAuthType = "IAM_ROLE"
 	ConnectorAuthTypeAccountKey        ConnectorAuthType = "ACCOUNT_KEY"
 	ConnectorAuthTypeConnectionString  ConnectorAuthType = "CONNECTION_STRING"
@@ -28,7 +29,7 @@ func (e ConnectorAuthType) ToPointer() *ConnectorAuthType {
 func (e *ConnectorAuthType) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "OAUTH", "OAUTH_ADMIN_CONSENT", "API_TOKEN", "BEARER_TOKEN", "BASIC_AUTH", "ACCESS_KEY", "IAM_ROLE", "ACCOUNT_KEY", "CONNECTION_STRING", "ENTRA_ID", "CUSTOM", "NONE":
+		case "OAUTH", "OAUTH_ADMIN_CONSENT", "API_TOKEN", "BEARER_TOKEN", "BASIC_AUTH", "ACCESS_KEY", "KEY_PAIR", "IAM_ROLE", "ACCOUNT_KEY", "CONNECTION_STRING", "ENTRA_ID", "CUSTOM", "NONE":
 			return true
 		}
 	}

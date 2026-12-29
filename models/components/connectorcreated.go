@@ -11,11 +11,10 @@ type ConnectorCreated struct {
 	// Instance name, trimmed
 	InstanceName string `json:"instanceName"`
 	Created      *bool  `json:"created,omitzero"`
-	// Scope determines visibility and access control for connectors:<br>
-	// <ul>
-	// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-	// <li><code>personal</code> - Private to the creating user only</li>
-	// </ul>
+	// Scope determines visibility and access control for connectors:
+	//
+	// - `team` - Available to all users in the organization (admin-only creation)
+	// - `personal` - Private to the creating user only
 	//
 	Scope ConnectorScope `json:"scope"`
 	// User ID who created the instance

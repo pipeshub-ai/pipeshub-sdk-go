@@ -3,15 +3,22 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type ListTrashResponseSchemaPagination struct {
-	Page       int64 `json:"page"`
-	Limit      int64 `json:"limit"`
+	// The page asked for; with a cursor, only the client's own count, sent back
+	Page  int64 `json:"page"`
+	Limit int64 `json:"limit"`
+	// Items in the list, exact up to 10,000; 10,000 when `totalCapped`
 	TotalCount int64 `json:"totalCount"`
+	// Pages of `limit` items in `totalCount`
 	TotalPages int64 `json:"totalPages"`
+	// More than 10,000 items; `totalCount` is then a lower bound. Page further with `nextCursor`.
+	TotalCapped bool `json:"totalCapped"`
+	// Pass as `cursor` to get the page after this one; null on the last page
+	NextCursor *string `json:"nextCursor"`
 }
 
 func (l *ListTrashResponseSchemaPagination) GetPage() int64 {
@@ -40,6 +47,20 @@ func (l *ListTrashResponseSchemaPagination) GetTotalPages() int64 {
 		return 0
 	}
 	return l.TotalPages
+}
+
+func (l *ListTrashResponseSchemaPagination) GetTotalCapped() bool {
+	if l == nil {
+		return false
+	}
+	return l.TotalCapped
+}
+
+func (l *ListTrashResponseSchemaPagination) GetNextCursor() *string {
+	if l == nil {
+		return nil
+	}
+	return l.NextCursor
 }
 
 type Retention struct {

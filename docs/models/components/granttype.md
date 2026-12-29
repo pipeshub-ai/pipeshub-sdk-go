@@ -11,13 +11,19 @@ OAuth grant type:
   short-lived token that acts as one named person. Enterprise
   edition; kept in this enum because the request shape is the same
   wherever the grant is offered.
+- `urn:workos:agent-auth:grant-type:claim`: An agent registered with
+  `POST /agent/identity` polls for the token its user approves. Sends
+  `claim_token` and no `client_id`. Offered when device login is.
+- `urn:ietf:params:oauth:grant-type:jwt-bearer`: An agent exchanges the
+  `identity_assertion` it was given for a fresh access token (RFC 7523).
+  Sends `assertion` and no `client_id`. Offered when device login is.
 
 
 ## Example Usage
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.GrantTypeAuthorizationCode
@@ -33,3 +39,5 @@ value := components.GrantTypeAuthorizationCode
 | `GrantTypeRefreshToken`                             | refresh_token                                       |
 | `GrantTypeUrnIetfParamsOauthGrantTypeDeviceCode`    | urn:ietf:params:oauth:grant-type:device_code        |
 | `GrantTypeUrnIetfParamsOauthGrantTypeTokenExchange` | urn:ietf:params:oauth:grant-type:token-exchange     |
+| `GrantTypeUrnWorkosAgentAuthGrantTypeClaim`         | urn:workos:agent-auth:grant-type:claim              |
+| `GrantTypeUrnIetfParamsOauthGrantTypeJwtBearer`     | urn:ietf:params:oauth:grant-type:jwt-bearer         |

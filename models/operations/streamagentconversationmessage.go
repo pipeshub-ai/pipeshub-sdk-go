@@ -3,15 +3,28 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 )
 
 type StreamAgentConversationMessageRequest struct {
-	AgentKey       string `pathParam:"style=simple,explode=false,name=agentKey"`
-	ConversationID string `pathParam:"style=simple,explode=false,name=conversationId"`
+	// Names this turn so a client can send it again without a second run:
+	// a turn the durable agent harness admitted under the same key streams
+	// that run again. Without it, the body's `runId` names the turn.
+	// 1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.
+	//
+	IdempotencyKey *string `header:"style=simple,explode=false,name=Idempotency-Key"`
+	AgentKey       string  `pathParam:"style=simple,explode=false,name=agentKey"`
+	ConversationID string  `pathParam:"style=simple,explode=false,name=conversationId"`
 	// Follow-up message payload for the agent conversation stream.
 	Body components.AgentAddMessageStreamRequest `request:"mediaType=application/json"`
+}
+
+func (s *StreamAgentConversationMessageRequest) GetIdempotencyKey() *string {
+	if s == nil {
+		return nil
+	}
+	return s.IdempotencyKey
 }
 
 func (s *StreamAgentConversationMessageRequest) GetAgentKey() string {
@@ -37,12 +50,7 @@ func (s *StreamAgentConversationMessageRequest) GetBody() components.AgentAddMes
 
 type StreamAgentConversationMessageResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// SSE stream (text/event-stream). The stream opens before the
-	// conversation is looked up, so a conversation that does not exist,
-	// belongs to another user or to another agent also answers 200: the
-	// stream carries one `RUN_ERROR` frame with `code: internal_error`
-	// and ends. There is no 404.
-	//
+	// SSE stream (text/event-stream).
 	AgentMessageStreamSSEEvent *stream.EventStream[components.AgentMessageStreamSSEEvent]
 }
 

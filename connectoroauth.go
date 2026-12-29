@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"net/http"
 	"net/url"
 )
@@ -33,15 +33,16 @@ func newConnectorOAuth(rootSDK *Pipeshub, sdkConfig config.SDKConfiguration, hoo
 }
 
 // GetOAuthAuthorizationURL - Get OAuth authorization URL
-// Start the OAuth sign-in for a connector instance.<br><br>
-// <b>Flow:</b><br>
-// <ol>
-// <li>Call this endpoint to get <code>authorizationUrl</code> and <code>state</code></li>
-// <li>A person opens the URL and gives consent at the provider</li>
-// <li>The provider redirects to <code>{baseUrl}/{redirectUri}</code> with <code>code</code> and <code>state</code></li>
-// <li>Pass both to <code>GET /connectors/oauth/callback</code> with a bearer token</li>
-// </ol>
-// The redirect URI is fixed when the connector is created (its <code>baseUrl</code>) and must be
+// Start the OAuth sign-in for a connector instance.
+//
+// **Flow:**
+//
+// 1. Call this endpoint to get `authorizationUrl` and `state`
+// 2. A person opens the URL and gives consent at the provider
+// 3. The provider redirects to `{baseUrl}/{redirectUri}` with `code` and `state`
+// 4. Pass both to `GET /connectors/oauth/callback` with a bearer token
+//
+// The redirect URI is fixed when the connector is created (its `baseUrl`) and must be
 // registered with the provider.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
@@ -266,6 +267,8 @@ func (s *ConnectorOAuth) GetOAuthAuthorizationURL(ctx context.Context, connector
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -315,12 +318,14 @@ func (s *ConnectorOAuth) GetOAuthAuthorizationURL(ctx context.Context, connector
 }
 
 // HandleOAuthCallback - OAuth callback handler
-// Finish the OAuth sign-in: exchange the provider's <code>code</code> for tokens and store
-// them. Call it with the <code>code</code> and <code>state</code> the provider sent to the redirect URI,
-// as the connector's creator or an admin.<br><br>
-// <b>Result:</b><br>
-// Always JSON. <code>success</code> is true when the connector is signed in; otherwise
-// <code>error</code> and <code>errorMessage</code> say why. Provider tokens are never returned.
+// Finish the OAuth sign-in: exchange the provider's `code` for tokens and store
+// them. Call it with the `code` and `state` the provider sent to the redirect URI,
+// as the connector's creator or an admin.
+//
+// **Result:**
+//
+// Always JSON. `success` is true when the connector is signed in; otherwise
+// `error` and `errorMessage` say why. Provider tokens are never returned.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *ConnectorOAuth) HandleOAuthCallback(ctx context.Context, code string, state string, error_ *string, baseURL_ *string, opts ...operations.Option) (*operations.HandleOAuthCallbackResponse, error) {
@@ -515,7 +520,30 @@ func (s *ConnectorOAuth) HandleOAuthCallback(ctx context.Context, code string, s
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 400:
-		fallthrough
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.HandleOAuthCallbackBadRequest
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
 	case httpRes.StatusCode == 401:
 		fallthrough
 	case httpRes.StatusCode == 403:
@@ -552,6 +580,31 @@ func (s *ConnectorOAuth) HandleOAuthCallback(ctx context.Context, code string, s
 			}
 
 			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 503:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.ServiceUnavailable
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}

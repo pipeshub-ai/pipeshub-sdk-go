@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type UpdateRecordMultipartFile struct {
@@ -29,11 +29,11 @@ func (u *UpdateRecordMultipartFile) GetContent() any {
 
 // UpdateRecordMultipartRequestBody - Request payload. Optional: without one nothing changes.
 type UpdateRecordMultipartRequestBody struct {
-	// New name for the record. Ignored when `file` is sent. Must not contain
+	// New name for the record. Without it, a new `file` names the record. Must not contain
 	// HTML, an inline event handler or a printf-style format specifier.
 	//
 	RecordName *string `multipartForm:"name=recordName"`
-	// Replacement file content; at most one file, with the stored file's extension.
+	// Replacement file content; at most one file, not empty, with the stored file's extension.
 	File *UpdateRecordMultipartFile `multipartForm:"file,name=file"`
 }
 

@@ -5,8 +5,8 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // ListAgentsSortOrder - Sort direction.
@@ -43,9 +43,8 @@ type ListAgentsRequest struct {
 	Limit *int64 `default:"20" queryParam:"style=form,explode=true,name=limit"`
 	// Case-insensitive search across agent name, description, and tags.
 	// Leading/trailing whitespace is trimmed; a blank value is refused with
-	// `VALIDATION_ERROR`, and so is a printf-style format specifier (`%s`,
-	// `%x`, ...). Markup (HTML tags, `javascript:`, event handlers) is
-	// refused with `HTTP_BAD_REQUEST` by the sanitizer every route runs.
+	// `VALIDATION_ERROR`. Any other text is taken as it is, `<b>` or `50 %x`
+	// included.
 	//
 	Search *string `queryParam:"style=form,explode=true,name=search"`
 	// Backend sort field. Leading/trailing whitespace is trimmed and a blank

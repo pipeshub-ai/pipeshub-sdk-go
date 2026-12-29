@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // AgentCapabilities - Per-request agent capability toggles. Only meaningful when `chatMode`
@@ -17,6 +17,14 @@ type AgentCapabilities struct {
 	WebSearch *bool `default:"true" json:"webSearch"`
 	// Whether the agent may use deeper, higher-latency retrieval for this turn.
 	DeepSearch *bool `default:"false" json:"deepSearch"`
+	// Whether the agent may use its attached actions for this turn: its toolsets (including
+	// API toolsets) and its MCP servers. `false` leaves out every one of those tools,
+	// whatever `tools` lists. `true` only keeps what the agent has attached and the
+	// organization allows; it never adds a tool. A harness run that works on a repository
+	// (`repository`) keeps that repository's pull-request tool, which is not an attached action
+	// and asks for approval on its own.
+	//
+	Actions *bool `default:"true" json:"actions"`
 }
 
 func (a AgentCapabilities) MarshalJSON() ([]byte, error) {
@@ -49,4 +57,11 @@ func (a *AgentCapabilities) GetDeepSearch() *bool {
 		return nil
 	}
 	return a.DeepSearch
+}
+
+func (a *AgentCapabilities) GetActions() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.Actions
 }
