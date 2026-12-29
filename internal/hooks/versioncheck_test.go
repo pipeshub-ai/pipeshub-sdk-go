@@ -47,8 +47,8 @@ func fakeInstance(t *testing.T, status int, body string, paths *[]string) *httpt
 
 func TestMismatchWarningIsEmpty(t *testing.T) {
 	for _, body := range []string{
-		`{"status":"healthy","build":{"version":"1.0.0","commitId":"abc"}}`,
-		`{"status":"healthy","build":{"version":"1.0.7","commitId":"abc"}}`,
+		`{"status":"healthy","build":{"version":"2.0.0","commitId":"abc"}}`,
+		`{"status":"healthy","build":{"version":"2.0.7","commitId":"abc"}}`,
 		`{"status":"healthy","build":{"version":null,"commitId":null}}`,
 		`{"status":"healthy","build":{"version":"dev","commitId":null}}`,
 		`{"not":"pipeshub"}`,
@@ -61,8 +61,8 @@ func TestMismatchWarningIsEmpty(t *testing.T) {
 }
 
 func TestMismatchWarningOnAnotherMinorRelease(t *testing.T) {
-	got := mismatchWarning("2.0.0", "https://pipeshub.example", []byte(`{"status":"healthy","build":{"version":"1.1.0","commitId":"abc"}}`))
-	want := "pipeshub-sdk-go 2.0.0 is built for PipesHub 1.0.0, but https://pipeshub.example runs PipesHub 1.1.0. Some calls may not work as expected."
+	got := mismatchWarning("2.0.0", "https://pipeshub.example", []byte(`{"status":"healthy","build":{"version":"2.1.0","commitId":"abc"}}`))
+	want := "pipeshub-sdk-go 2.0.0 is built for PipesHub 2.0.0, but https://pipeshub.example runs PipesHub 2.1.0. Some calls may not work as expected."
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
