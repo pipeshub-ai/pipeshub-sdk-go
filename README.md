@@ -1,6 +1,6 @@
 # PipesHub Go SDK
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/pipeshub-ai/pipeshub-sdk-go/v2.svg)](https://pkg.go.dev/github.com/pipeshub-ai/pipeshub-sdk-go/v2)
+[![Go Reference](https://pkg.go.dev/badge/github.com/pipeshub-ai/pipeshub-sdk-go/v3.svg)](https://pkg.go.dev/github.com/pipeshub-ai/pipeshub-sdk-go/v3)
 [![License](https://img.shields.io/github/license/pipeshub-ai/pipeshub-sdk-go.svg)](https://github.com/pipeshub-ai/pipeshub-sdk-go/blob/main/LICENSE)
 
 This is the official Go SDK for [PipesHub](https://pipeshub.com). Search your company's knowledge and get answers with citations, run agents, and manage knowledge bases and connectors, all from your Go code.
@@ -10,7 +10,7 @@ PipesHub connects workplace apps such as Google Drive, Slack, Confluence and Jir
 ## Documentation
 
 - [API reference](https://docs.pipeshub.com/developer/api-reference): the PipesHub HTTP API.
-- [Go package reference](https://pkg.go.dev/github.com/pipeshub-ai/pipeshub-sdk-go/v2)
+- [Go package reference](https://pkg.go.dev/github.com/pipeshub-ai/pipeshub-sdk-go/v3)
 - [Available methods](#available-resources-and-operations): every SDK method, linked to its parameters, response and errors.
 - [Examples](examples/): runnable programs for search, chat, agents, knowledge bases and connectors.
 
