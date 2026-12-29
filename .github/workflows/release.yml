@@ -25,6 +25,17 @@ jobs:
           VERSION=$(python3 -c "import yaml; data=yaml.safe_load(open('.speakeasy/gen.yaml')); print(data['go']['version'])")
           echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # Go refuses a version whose major number is not in the module path, so such a release could not be installed.
+      - name: Check that the module path matches the version
+        env:
+          VERSION: ${{ steps.version.outputs.VERSION }}
+        run: |
+          want="module github.com/pipeshub-ai/pipeshub-sdk-go/v${VERSION%%.*}"
+          grep -qxF "$want" go.mod || {
+            echo "::error::Version $VERSION needs '$want' in go.mod, which says '$(head -n 1 go.mod)'. Merge the generated SDK pull request first. Nothing was tagged."
+            exit 1
+          }
+
       - name: Create and push tag
         run: |
           git tag "v${{ steps.version.outputs.VERSION }}"
