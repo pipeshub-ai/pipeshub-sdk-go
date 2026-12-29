@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 	"time"
 )
 
@@ -17,11 +17,12 @@ type PersistedSemanticSearchCitation struct {
 	// Citation metadata as persisted in MongoDB. Required fields mirror the
 	// Mongoose schema's `required: true` flags; the rest are optional and
 	// may come through as `null` because the AI retrieval service emits
-	// explicit nulls for absent fields.
+	// explicit nulls for absent fields. `recordName` is required except on a
+	// `chat` citation, which names no record and holds no text.
 	//
-	Metadata  PersistedSemanticSearchCitationMetadata `json:"metadata"`
-	CreatedAt time.Time                               `json:"createdAt"`
-	UpdatedAt time.Time                               `json:"updatedAt"`
+	Metadata  PersistedSemanticSearchCitationMetadataUnion `json:"metadata"`
+	CreatedAt time.Time                                    `json:"createdAt"`
+	UpdatedAt time.Time                                    `json:"updatedAt"`
 }
 
 func (p PersistedSemanticSearchCitation) MarshalJSON() ([]byte, error) {
@@ -63,9 +64,9 @@ func (p *PersistedSemanticSearchCitation) GetCitationType() string {
 	return p.CitationType
 }
 
-func (p *PersistedSemanticSearchCitation) GetMetadata() PersistedSemanticSearchCitationMetadata {
+func (p *PersistedSemanticSearchCitation) GetMetadata() PersistedSemanticSearchCitationMetadataUnion {
 	if p == nil {
-		return PersistedSemanticSearchCitationMetadata{}
+		return PersistedSemanticSearchCitationMetadataUnion{}
 	}
 	return p.Metadata
 }

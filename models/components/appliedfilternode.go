@@ -3,26 +3,38 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // AppliedFilterNode - A single filter node selected by the user (used for display/persistence of active
-// filters). The gateway refuses a node that lacks any of the four fields.
+// filters). Only `id` is required: a scope stored from a request's `filters` ids holds
+// the id alone, and such a node is accepted back on a later request. The web app sends
+// the display fields too.
 type AppliedFilterNode struct {
 	// Unique identifier of the filter node
 	ID string `json:"id"`
 	// Display name of the filter node
-	Name string `json:"name"`
+	Name *string `json:"name,omitzero"`
 	// Type of the node (e.g. app, recordGroup, folder, record)
-	NodeType string `json:"nodeType"`
+	NodeType *string `json:"nodeType,omitzero"`
 	// Connector identifier associated with this node
-	Connector string `json:"connector"`
+	Connector *string `json:"connector,omitzero"`
 	// File extension of a record node, for its icon
 	Extension *string `json:"extension,omitzero"`
 	// MIME type of a record node, for its icon
 	MimeType *string `json:"mimeType,omitzero"`
 	// True when the node was picked with an @ mention in the message
 	Mentioned *bool `json:"mentioned,omitzero"`
+	// True when a node named with @ (`mentioned`) was also part of the chat's own selection, so a reopened chat
+	// goes on with it, and `false` when it was named for that question alone. The MCP server's chat tool asks its
+	// follow-ups with the picked ones. Absent on nodes that were not named and on older messages.
+	//
+	Picked *bool `json:"picked,omitzero"`
+	// True on the asker's own question when they can't open the source now: it is not accessible to them, or
+	// does not exist. The two are not told apart. Never set in an agent's or a project's chat, nor when access
+	// could not be checked. Ignored in a request.
+	//
+	Deleted *bool `json:"deleted,omitzero"`
 }
 
 func (a AppliedFilterNode) MarshalJSON() ([]byte, error) {
@@ -43,23 +55,23 @@ func (a *AppliedFilterNode) GetID() string {
 	return a.ID
 }
 
-func (a *AppliedFilterNode) GetName() string {
+func (a *AppliedFilterNode) GetName() *string {
 	if a == nil {
-		return ""
+		return nil
 	}
 	return a.Name
 }
 
-func (a *AppliedFilterNode) GetNodeType() string {
+func (a *AppliedFilterNode) GetNodeType() *string {
 	if a == nil {
-		return ""
+		return nil
 	}
 	return a.NodeType
 }
 
-func (a *AppliedFilterNode) GetConnector() string {
+func (a *AppliedFilterNode) GetConnector() *string {
 	if a == nil {
-		return ""
+		return nil
 	}
 	return a.Connector
 }
@@ -83,4 +95,18 @@ func (a *AppliedFilterNode) GetMentioned() *bool {
 		return nil
 	}
 	return a.Mentioned
+}
+
+func (a *AppliedFilterNode) GetPicked() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.Picked
+}
+
+func (a *AppliedFilterNode) GetDeleted() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.Deleted
 }

@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // OAuthConfigConfig - OAuth app credentials; keys follow the connector type's OAuth fields
@@ -45,8 +45,10 @@ func (o *OAuthConfigConfig) GetAdditionalProperties() map[string]any {
 	return o.AdditionalProperties
 }
 
-// OAuthConfig - A saved OAuth app for a connector type. Admins also get `config` (secrets masked when HIDE_SECRET_CONFIG is on) and, in lists, the provider endpoints.
+// OAuthConfig - A saved OAuth app for a connector type. Admins also get `config` (secrets masked unless the server sets HIDE_SECRET_CONFIG=false) and, in lists, the provider endpoints, for the organization's apps only.
 type OAuthConfig struct {
+	// Present, and `true`, on the caller's own app, which only they can see, link and sign in with. Such an app never comes with `config`.
+	Personal *bool `json:"personal,omitzero"`
 	// OAuth app ID: the `oauthConfigId` to link a connector to
 	ID                *string `json:"_id,omitzero"`
 	OauthInstanceName *string `json:"oauthInstanceName,omitzero"`
@@ -83,6 +85,13 @@ func (o *OAuthConfig) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (o *OAuthConfig) GetPersonal() *bool {
+	if o == nil {
+		return nil
+	}
+	return o.Personal
 }
 
 func (o *OAuthConfig) GetID() *string {

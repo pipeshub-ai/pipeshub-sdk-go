@@ -3,9 +3,11 @@
 
 ## Fields
 
-| Field              | Type               | Required           | Description        |
-| ------------------ | ------------------ | ------------------ | ------------------ |
-| `Page`             | `int64`            | :heavy_check_mark: | N/A                |
-| `Limit`            | `int64`            | :heavy_check_mark: | N/A                |
-| `TotalCount`       | `int64`            | :heavy_check_mark: | N/A                |
-| `TotalPages`       | `int64`            | :heavy_check_mark: | N/A                |
+| Field                                                                                       | Type                                                                                        | Required                                                                                    | Description                                                                                 |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Page`                                                                                      | `int64`                                                                                     | :heavy_check_mark:                                                                          | The page asked for; with a cursor, only the client's own count, sent back                   |
+| `Limit`                                                                                     | `int64`                                                                                     | :heavy_check_mark:                                                                          | N/A                                                                                         |
+| `TotalCount`                                                                                | `int64`                                                                                     | :heavy_check_mark:                                                                          | Items in the list, exact up to 10,000; 10,000 when `totalCapped`                            |
+| `TotalPages`                                                                                | `int64`                                                                                     | :heavy_check_mark:                                                                          | Pages of `limit` items in `totalCount`                                                      |
+| `TotalCapped`                                                                               | `bool`                                                                                      | :heavy_check_mark:                                                                          | More than 10,000 items; `totalCount` is then a lower bound. Page further with `nextCursor`. |
+| `NextCursor`                                                                                | `*string`                                                                                   | :heavy_check_mark:                                                                          | Pass as `cursor` to get the page after this one; null on the last page                      |

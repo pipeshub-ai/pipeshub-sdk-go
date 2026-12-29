@@ -5,8 +5,8 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type DeleteConnectorInstanceRequest struct {
@@ -45,7 +45,8 @@ func (e *DeleteConnectorInstanceStatus) UnmarshalJSON(data []byte) error {
 }
 
 // DeleteConnectorInstanceResponseBody - Deletion accepted. The connector is marked `DELETING` and removed in
-// the background, so a `GET` shortly afterwards answers `404`.
+// the background, so a `GET` shortly afterwards answers `404`. Follow its
+// progress with `GET /connectors/{connectorId}/deletion`.
 type DeleteConnectorInstanceResponseBody struct {
 	Success bool   `json:"success"`
 	Message string `json:"message"`
@@ -85,7 +86,8 @@ func (d *DeleteConnectorInstanceResponseBody) GetStatus() DeleteConnectorInstanc
 type DeleteConnectorInstanceResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
 	// Deletion accepted. The connector is marked `DELETING` and removed in
-	// the background, so a `GET` shortly afterwards answers `404`.
+	// the background, so a `GET` shortly afterwards answers `404`. Follow its
+	// progress with `GET /connectors/{connectorId}/deletion`.
 	//
 	Object *DeleteConnectorInstanceResponseBody
 }

@@ -10,7 +10,7 @@ SharePoint Online is `SHAREPOINT ONLINE`), not the enum member name.
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.ConnectorNameEnumDrive
@@ -49,6 +49,7 @@ custom := components.ConnectorNameEnum("custom_value")
 | `ConnectorNameEnumJiraDataCenter`               | JIRA DATA CENTER                                |
 | `ConnectorNameEnumJiraDataCenterPersonal`       | JIRA DATA CENTER PERSONAL                       |
 | `ConnectorNameEnumBox`                          | BOX                                             |
+| `ConnectorNameEnumBoxPersonal`                  | BOX PERSONAL                                    |
 | `ConnectorNameEnumNextcloud`                    | NEXTCLOUD                                       |
 | `ConnectorNameEnumDropbox`                      | DROPBOX                                         |
 | `ConnectorNameEnumDropboxPersonal`              | DROPBOX PERSONAL                                |
@@ -61,6 +62,7 @@ custom := components.ConnectorNameEnum("custom_value")
 | `ConnectorNameEnumSalesforce`                   | SALESFORCE                                      |
 | `ConnectorNameEnumS3`                           | S3                                              |
 | `ConnectorNameEnumMinio`                        | MINIO                                           |
+| `ConnectorNameEnumCloudflareR2`                 | CLOUDFLARE R2                                   |
 | `ConnectorNameEnumGcs`                          | GCS                                             |
 | `ConnectorNameEnumAzureBlob`                    | AZURE BLOB                                      |
 | `ConnectorNameEnumAzureFiles`                   | AZURE FILES                                     |

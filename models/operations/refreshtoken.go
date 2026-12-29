@@ -3,19 +3,27 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type RefreshTokenSecurity struct {
-	ScopedToken string `security:"scheme,type=http,subtype=bearer,name=Authorization,env=pipeshub_scoped_token"`
+	ScopedToken   *string `security:"scheme,type=http,subtype=bearer,name=Authorization,env=pipeshub_scoped_token"`
+	SessionCookie *string `security:"scheme,type=apiKey,subtype=cookie,name=__Host-pipeshub_refresh,env=pipeshub_session_cookie"`
 }
 
-func (r *RefreshTokenSecurity) GetScopedToken() string {
+func (r *RefreshTokenSecurity) GetScopedToken() *string {
 	if r == nil {
-		return ""
+		return nil
 	}
 	return r.ScopedToken
+}
+
+func (r *RefreshTokenSecurity) GetSessionCookie() *string {
+	if r == nil {
+		return nil
+	}
+	return r.SessionCookie
 }
 
 type RefreshTokenResponse struct {

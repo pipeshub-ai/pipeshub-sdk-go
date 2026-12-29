@@ -1,0 +1,13 @@
+# ConversationScheduleOrigin
+
+ADR-SCH-02: the schedule whose firing made this conversation (a classic chat turn run as the schedule's owner). Absent on every other conversation.
+
+
+## Fields
+
+| Field                                                                                                  | Type                                                                                                   | Required                                                                                               | Description                                                                                            |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `Kind`                                                                                                 | [components.ConversationScheduleOriginKind](../../models/components/conversationscheduleoriginkind.md) | :heavy_check_mark:                                                                                     | N/A                                                                                                    |
+| `ScheduleID`                                                                                           | `string`                                                                                               | :heavy_check_mark:                                                                                     | N/A                                                                                                    |
+| `FiringID`                                                                                             | `string`                                                                                               | :heavy_check_mark:                                                                                     | N/A                                                                                                    |
+| `ScheduleName`                                                                                         | `string`                                                                                               | :heavy_check_mark:                                                                                     | The schedule's name when it fired (the conversation is named after it)                                 |

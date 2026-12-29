@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type ToggleConnectorRequest struct {
@@ -28,9 +28,13 @@ func (t *ToggleConnectorRequest) GetBody() components.ConnectorToggleRequest {
 	return t.Body
 }
 
-// ToggleConnectorResponseBody - Flipped
+// ToggleConnectorResponseBody - The connector is in the requested state
 type ToggleConnectorResponseBody struct {
-	Success bool    `json:"success"`
+	Success bool `json:"success"`
+	// The state sync or agent use is in now
+	Enabled *bool `json:"enabled,omitzero"`
+	// False when the connector was already in the requested state
+	Changed *bool   `json:"changed,omitzero"`
 	Message *string `json:"message,omitzero"`
 }
 
@@ -39,6 +43,20 @@ func (t *ToggleConnectorResponseBody) GetSuccess() bool {
 		return false
 	}
 	return t.Success
+}
+
+func (t *ToggleConnectorResponseBody) GetEnabled() *bool {
+	if t == nil {
+		return nil
+	}
+	return t.Enabled
+}
+
+func (t *ToggleConnectorResponseBody) GetChanged() *bool {
+	if t == nil {
+		return nil
+	}
+	return t.Changed
 }
 
 func (t *ToggleConnectorResponseBody) GetMessage() *string {
@@ -50,7 +68,7 @@ func (t *ToggleConnectorResponseBody) GetMessage() *string {
 
 type ToggleConnectorResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// Flipped
+	// The connector is in the requested state
 	Object *ToggleConnectorResponseBody
 }
 

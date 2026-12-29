@@ -3,12 +3,14 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // OAuthConfigWithCredentials - An OAuth configuration as `GET /oauth/{connectorType}/{configId}` returns it. An admin
 // gets `config` with the stored credentials; any other caller gets the same object without `config`.
 type OAuthConfigWithCredentials struct {
+	// Present, and `true`, on the caller's own app, which only they can see, link and sign in with. Such an app never comes with `config`.
+	Personal *bool `json:"personal,omitzero"`
 	// OAuth app ID: the `oauthConfigId` to link a connector to
 	ID                *string `json:"_id,omitzero"`
 	OauthInstanceName *string `json:"oauthInstanceName,omitzero"`
@@ -53,6 +55,13 @@ func (o *OAuthConfigWithCredentials) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (o *OAuthConfigWithCredentials) GetPersonal() *bool {
+	if o == nil {
+		return nil
+	}
+	return o.Personal
 }
 
 func (o *OAuthConfigWithCredentials) GetID() *string {

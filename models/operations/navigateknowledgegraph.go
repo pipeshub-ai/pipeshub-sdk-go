@@ -3,15 +3,17 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type NavigateKnowledgeGraphRequest struct {
 	// The node to open. Take it from an `id` in a previous navigate or lookup response. Omit it entirely for the flat listing of everything reachable — the usual starting point. A URL or an issue key such as `PA-1787` also works: it is resolved to its record automatically. The value is trimmed before it is checked, so a blank one is refused like an empty one.
 	NodeID *string `queryParam:"style=form,explode=true,name=nodeId"`
-	// Page number, 1-indexed.
+	// Page number, 1-indexed. Pages past 50 are refused with `400`; use `cursor` to go further. Ignored when `cursor` is sent.
 	Page *int64 `default:"1" queryParam:"style=form,explode=true,name=page"`
+	// `pagination.next_cursor` from the previous page, copied exactly, sent with the same `nodeId` and `depth`. It chooses the page, and the filters and order are the ones the first page was listed with: `page` and the date and type filters of this request are ignored. A cursor that does not verify, was issued to another user, for another node or for other sources is refused with `400`.
+	Cursor *string `queryParam:"style=form,explode=true,name=cursor"`
 	// Children per page. The minimum is 50 — smaller values are rejected rather than silently raised.
 	Limit *int64 `default:"50" queryParam:"style=form,explode=true,name=limit"`
 	// Levels of descendants to return in one call. Above 1, `rows` is a flat list of all descendants down to that level rather than only direct children, and each row carries its own `level`.
@@ -51,6 +53,13 @@ func (n *NavigateKnowledgeGraphRequest) GetPage() *int64 {
 		return nil
 	}
 	return n.Page
+}
+
+func (n *NavigateKnowledgeGraphRequest) GetCursor() *string {
+	if n == nil {
+		return nil
+	}
+	return n.Cursor
 }
 
 func (n *NavigateKnowledgeGraphRequest) GetLimit() *int64 {

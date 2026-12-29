@@ -1,0 +1,11 @@
+# Approvals
+
+
+## Fields
+
+| Field                                                                             | Type                                                                              | Required                                                                          | Description                                                                       |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `Read`                                                                            | [*components.EngineApprovalLevel](../../models/components/engineapprovallevel.md) | :heavy_minus_sign:                                                                | Ranked allow < ask < deny; a narrowing may only make a class stricter.            |
+| `Workspace`                                                                       | [*components.EngineApprovalLevel](../../models/components/engineapprovallevel.md) | :heavy_minus_sign:                                                                | Ranked allow < ask < deny; a narrowing may only make a class stricter.            |
+| `Write`                                                                           | [*components.EngineApprovalLevel](../../models/components/engineapprovallevel.md) | :heavy_minus_sign:                                                                | Ranked allow < ask < deny; a narrowing may only make a class stricter.            |
+| `Execute`                                                                         | [*components.EngineApprovalLevel](../../models/components/engineapprovallevel.md) | :heavy_minus_sign:                                                                | Ranked allow < ask < deny; a narrowing may only make a class stricter.            |

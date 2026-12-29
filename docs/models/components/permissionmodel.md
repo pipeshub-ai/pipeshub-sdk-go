@@ -9,7 +9,7 @@ How records of this connector get their per-user visibility:
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.PermissionModelRecordLevel

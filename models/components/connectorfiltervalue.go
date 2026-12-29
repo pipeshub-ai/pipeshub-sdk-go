@@ -5,7 +5,7 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // ConnectorFilterValueType - The field's `filterType` from the registry schema
@@ -50,8 +50,10 @@ func (e *ConnectorFilterValueType) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// ConnectorFilterValue - A saved filter. Sync parses only entries that carry `operator` and `type`; one without `type` is saved but skipped when the connector syncs.
+// ConnectorFilterValue - A saved filter. A save or a create is refused with 400 when a submitted row cannot be read by the connector's sync. For GitHub, GitHub Teams, Box, Box Personal, SharePoint Online and Notion, whose sync reads saved filters strictly, that is any submitted sync or indexing row in `values` without `operator` and `type` (a save, not a create, fills in what is missing for an on/off indexing row), a null row, an empty operator over values, an operator its type does not take, or a date that is neither empty nor a `{start, end}` range; for the other connectors only a pinned revisions or include paths row is checked. A row identical to the stored one is left as it is instead of refused, and rows that are not part of the request are not checked. A connector that does not read strictly skips, when it syncs, an entry that lacks `operator` or `type`; one that does read strictly stops the sync.
 type ConnectorFilterValue struct {
+	// The filter's name. Leave it out, or set it to the filter's key in the map; when set, it is the name the server reads.
+	Key *string `json:"key,omitzero"`
 	// One of the field's `operators`, for example `in` or `is_after`
 	Operator string `json:"operator"`
 	// The filter value; its type follows `type`
@@ -69,6 +71,13 @@ func (c *ConnectorFilterValue) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (c *ConnectorFilterValue) GetKey() *string {
+	if c == nil {
+		return nil
+	}
+	return c.Key
 }
 
 func (c *ConnectorFilterValue) GetOperator() string {

@@ -1,12 +1,12 @@
 # ConnectorToggleRequestType
 
-'sync' flips data synchronization; 'agent' flips use by agents
+'sync' is data synchronization; 'agent' is use by agents
 
 ## Example Usage
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.ConnectorToggleRequestTypeSync

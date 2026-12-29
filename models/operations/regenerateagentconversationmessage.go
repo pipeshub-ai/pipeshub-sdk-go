@@ -3,20 +3,33 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 )
 
 type RegenerateAgentConversationMessageRequest struct {
+	// Names this turn so a client can send it again without a second run:
+	// a turn the durable agent harness admitted under the same key streams
+	// that run again. Without it, the body's `runId` names the turn.
+	// 1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.
+	//
+	IdempotencyKey *string `header:"style=simple,explode=false,name=Idempotency-Key"`
 	// Stable key identifying the agent that owns this conversation.
 	AgentKey string `pathParam:"style=simple,explode=false,name=agentKey"`
 	// ID of the agent conversation containing the target message.
 	ConversationID string `pathParam:"style=simple,explode=false,name=conversationId"`
 	// ID of the bot-response message to regenerate.
 	MessageID string `pathParam:"style=simple,explode=false,name=messageId"`
-	// Regeneration payload requiring `chatMode: quick`.
+	// Regeneration payload requiring `chatMode`.
 	//
 	Body components.AgentRegenerateRequest `request:"mediaType=application/json"`
+}
+
+func (r *RegenerateAgentConversationMessageRequest) GetIdempotencyKey() *string {
+	if r == nil {
+		return nil
+	}
+	return r.IdempotencyKey
 }
 
 func (r *RegenerateAgentConversationMessageRequest) GetAgentKey() string {
@@ -54,6 +67,7 @@ type RegenerateAgentConversationMessageResponse struct {
 	// Stable event names:
 	// - `RUN_FINISHED` — `{ type, result }`, where `result` contains the
 	//   updated conversation and metadata
+	//   Optional `result.meta.searchDegraded` (`true`) is present only when a search behind the answer was answered from a partial search.
 	// - `RUN_ERROR` — `{ type, message, code? }`, reporting lookup,
 	//   authorization, or regenerate-rule failures
 	//

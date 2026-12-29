@@ -4,8 +4,8 @@ package apierrors
 
 import (
 	"encoding/json"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 )
 
 // SearchHistoryInternalServerError - Error envelope for a failed request.

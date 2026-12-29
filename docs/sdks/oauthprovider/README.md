@@ -52,6 +52,16 @@ Successful responses carry `Cache-Control: no-store` and `Pragma: no-cache`.
 - `client_credentials`: Get tokens for machine-to-machine auth
 - `urn:ietf:params:oauth:grant-type:device_code`: Poll for the tokens of a device authorization
   (RFC 8628); answered `400` with `authorization_pending` until the user approves
+- `urn:workos:agent-auth:grant-type:claim`: Poll for the token of an agent registration
+  (`POST /agent/identity`). **Sends `claim_token`, no `client_id`.** Answered `400` with
+  `authorization_pending` until the person approves, `slow_down` when polled sooner than
+  `interval`, `expired_token` when the registration is unknown, expired or past its 24 hour
+  window, `access_denied` when the person denied it or it was revoked, and `invalid_grant`
+  once the `claim_token` has been used. On approval: an access token (never a refresh
+  token) plus `identity_assertion` and `assertion_expires`.
+- `urn:ietf:params:oauth:grant-type:jwt-bearer`: Exchange an `identity_assertion` for a fresh
+  access token (RFC 7523). **Sends `assertion`, no `client_id`.** No refresh token. Anything
+  wrong with the assertion, or with the registration or person behind it, is `400 invalid_grant`.
 - `refresh_token`: Get new access token using refresh token. The refresh token must have been issued to the presenting `client_id`; one issued to another client is rejected with `400 invalid_grant` and is left untouched (not rotated, not revoked).
 - `urn:ietf:params:oauth:grant-type:token-exchange`: Service-account
   delegation (RFC 8693). A service account exchanges its own token for
@@ -71,6 +81,8 @@ For **`client_credentials`**, access tokens represent the **service account the 
 Can be provided via:
 - HTTP Basic auth: `Authorization: Basic base64(client_id:client_secret)`
 - Request body: `client_id` and `client_secret` parameters
+- `private_key_jwt` (RFC 7523 Section 2.2), for a client whose `client_id` is a metadata
+  document URL declaring it: `client_assertion_type` and a signed `client_assertion`
 
 **PKCE Verification:**
 If authorization used PKCE, the `code_verifier` must be provided and will be
@@ -85,8 +97,8 @@ package main
 
 import(
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 )
 
@@ -121,13 +133,13 @@ func main() {
 
 ### Errors
 
-| Error Type                                    | Status Code                                   | Content Type                                  |
-| --------------------------------------------- | --------------------------------------------- | --------------------------------------------- |
-| apierrors.BadRequest                          | 400                                           | application/json                              |
-| apierrors.OAuthErrorResponse                  | 401                                           | application/json                              |
-| apierrors.OAuthClientManagementRateLimitError | 429                                           | application/json                              |
-| apierrors.ErrorResponse                       | 500                                           | application/json                              |
-| apierrors.APIError                            | 4XX, 5XX                                      | \*/\*                                         |
+| Error Type                              | Status Code                             | Content Type                            |
+| --------------------------------------- | --------------------------------------- | --------------------------------------- |
+| apierrors.OauthTokenBadRequest          | 400                                     | application/json                        |
+| apierrors.OAuthErrorResponse            | 401, 429                                | application/json                        |
+| apierrors.OauthTokenInternalServerError | 500                                     | application/json                        |
+| apierrors.OAuthErrorResponse            | 503                                     | application/json                        |
+| apierrors.APIError                      | 4XX, 5XX                                | \*/\*                                   |
 
 ## OauthRevoke
 
@@ -141,6 +153,16 @@ Revoking a refresh token also invalidates associated access tokens.
 - User revokes app access from account settings
 - Security incident response
 
+An agent identity assertion, or an access token issued by the agent grants, needs no
+`client_id`: revoking it also revokes the agent registration behind it, so the agent can
+no longer get new access tokens.
+
+**Client Authentication:** `Authorization: Basic base64(client_id:client_secret)`
+(client_secret_basic), or `client_id` and `client_secret` in the body (client_secret_post).
+Credentials in both the header and the body must match, or the request is refused
+with `400 invalid_request`. An agent credential is revoked before any client
+authentication, so this check does not apply to it.
+
 **Note:** Returns 200 OK even if token was already revoked or invalid
 (per RFC 7009, to prevent token enumeration).
 
@@ -153,8 +175,8 @@ package main
 
 import(
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 )
 
@@ -165,7 +187,6 @@ func main() {
 
     res, err := s.OAuthProvider.OauthRevoke(ctx, components.OAuthRevokeRequest{
         Token: "<value>",
-        ClientID: "<id>",
     })
     if err != nil {
         log.Fatal(err)
@@ -190,13 +211,13 @@ func main() {
 
 ### Errors
 
-| Error Type                                    | Status Code                                   | Content Type                                  |
-| --------------------------------------------- | --------------------------------------------- | --------------------------------------------- |
-| apierrors.ErrorResponse                       | 400                                           | application/json                              |
-| apierrors.OAuthErrorResponse                  | 401                                           | application/json                              |
-| apierrors.OAuthClientManagementRateLimitError | 429                                           | application/json                              |
-| apierrors.ErrorResponse                       | 500                                           | application/json                              |
-| apierrors.APIError                            | 4XX, 5XX                                      | \*/\*                                         |
+| Error Type                      | Status Code                     | Content Type                    |
+| ------------------------------- | ------------------------------- | ------------------------------- |
+| apierrors.OauthRevokeBadRequest | 400                             | application/json                |
+| apierrors.OAuthErrorResponse    | 401, 429                        | application/json                |
+| apierrors.ErrorResponse         | 500                             | application/json                |
+| apierrors.OAuthErrorResponse    | 503                             | application/json                |
+| apierrors.APIError              | 4XX, 5XX                        | \*/\*                           |
 
 ## OauthIntrospect
 
@@ -212,6 +233,12 @@ Check if a token is active and retrieve its metadata.
 **Response:**
 - Active token: Returns `active: true` with token metadata
 - Invalid/expired/revoked token: Returns only `active: false`
+- PipesHub could not read the token: `503 temporarily_unavailable`; keep the token and retry
+
+**Client Authentication:** `Authorization: Basic base64(client_id:client_secret)`
+(client_secret_basic), or `client_id` and `client_secret` in the body (client_secret_post).
+Credentials in both the header and the body must match, or the request is refused
+with `400 invalid_request`.
 
 
 ### Example Usage: active
@@ -222,8 +249,8 @@ package main
 
 import(
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 )
 
@@ -234,7 +261,6 @@ func main() {
 
     res, err := s.OAuthProvider.OauthIntrospect(ctx, components.OAuthIntrospectRequest{
         Token: "<value>",
-        ClientID: "<id>",
     })
     if err != nil {
         log.Fatal(err)
@@ -252,8 +278,8 @@ package main
 
 import(
 	"context"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"log"
 )
 
@@ -264,7 +290,6 @@ func main() {
 
     res, err := s.OAuthProvider.OauthIntrospect(ctx, components.OAuthIntrospectRequest{
         Token: "<value>",
-        ClientID: "<id>",
     })
     if err != nil {
         log.Fatal(err)
@@ -289,10 +314,10 @@ func main() {
 
 ### Errors
 
-| Error Type                                    | Status Code                                   | Content Type                                  |
-| --------------------------------------------- | --------------------------------------------- | --------------------------------------------- |
-| apierrors.ErrorResponse                       | 400                                           | application/json                              |
-| apierrors.OAuthErrorResponse                  | 401                                           | application/json                              |
-| apierrors.OAuthClientManagementRateLimitError | 429                                           | application/json                              |
-| apierrors.ErrorResponse                       | 500                                           | application/json                              |
-| apierrors.APIError                            | 4XX, 5XX                                      | \*/\*                                         |
+| Error Type                          | Status Code                         | Content Type                        |
+| ----------------------------------- | ----------------------------------- | ----------------------------------- |
+| apierrors.OauthIntrospectBadRequest | 400                                 | application/json                    |
+| apierrors.OAuthErrorResponse        | 401, 429                            | application/json                    |
+| apierrors.ErrorResponse             | 500                                 | application/json                    |
+| apierrors.OAuthErrorResponse        | 503                                 | application/json                    |
+| apierrors.APIError                  | 4XX, 5XX                            | \*/\*                               |

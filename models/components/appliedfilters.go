@@ -5,7 +5,8 @@ package components
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"fmt"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type AppType string
@@ -588,9 +589,88 @@ func (u RecordsExact) MarshalJSON() ([]byte, error) {
 	return nil, errors.New("could not marshal union type RecordsExact: all fields are null")
 }
 
-// AppliedFilters - Rich filter state selected by the user, used for display and persistence only.
+type AppliedFiltersRole string
+
+const (
+	AppliedFiltersRoleAssignee   AppliedFiltersRole = "assignee"
+	AppliedFiltersRoleReporter   AppliedFiltersRole = "reporter"
+	AppliedFiltersRoleCreator    AppliedFiltersRole = "creator"
+	AppliedFiltersRoleAuthor     AppliedFiltersRole = "author"
+	AppliedFiltersRoleOwner      AppliedFiltersRole = "owner"
+	AppliedFiltersRoleEditor     AppliedFiltersRole = "editor"
+	AppliedFiltersRoleSharedWith AppliedFiltersRole = "shared_with"
+	AppliedFiltersRoleReviewer   AppliedFiltersRole = "reviewer"
+	AppliedFiltersRoleRecipient  AppliedFiltersRole = "recipient"
+	AppliedFiltersRoleLead       AppliedFiltersRole = "lead"
+	AppliedFiltersRoleMentioned  AppliedFiltersRole = "mentioned"
+	AppliedFiltersRoleInvolved   AppliedFiltersRole = "involved"
+)
+
+func (e AppliedFiltersRole) ToPointer() *AppliedFiltersRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *AppliedFiltersRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "assignee", "reporter", "creator", "author", "owner", "editor", "shared_with", "reviewer", "recipient", "lead", "mentioned", "involved":
+			return true
+		}
+	}
+	return false
+}
+
+type Person struct {
+	Roles  []AppliedFiltersRole `json:"roles"`
+	Ids    []string             `json:"ids"`
+	Labels []string             `json:"labels"`
+}
+
+func (p Person) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(p, "", false)
+}
+
+func (p *Person) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &p, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (p *Person) GetRoles() []AppliedFiltersRole {
+	if p == nil {
+		return []AppliedFiltersRole{}
+	}
+	return p.Roles
+}
+
+func (p *Person) GetIds() []string {
+	if p == nil {
+		return []string{}
+	}
+	return p.Ids
+}
+
+func (p *Person) GetLabels() []string {
+	if p == nil {
+		return []string{}
+	}
+	return p.Labels
+}
+
+// AppliedFilters - Rich filter state selected by the user, for display and persistence. Of a request only
+// `narrowed` reaches a search, beside `noSources`.
 // This mirrors the active selection shown in the UI and is distinct from the
 // machine-readable `filters` field used for retrieval scoping.
+// On a saved user message it is what the request sent as `appliedFilters`, with its `recordIds` among `records`. When the
+// request sent none, it holds the ids the turn was narrowed to in `filters`, without
+// names, and it is absent when the request sent no `filters` either (in an agent chat:
+// the agent's own knowledge). A list the request left out stays absent (in an agent
+// chat: the agent's own sources of that kind, unless the scope selects record groups,
+// folders or records: then a left-out `apps` or `kb` is none of that kind, and the
+// lists sent are kept); an empty list stays empty (none of that kind). Its nodes may hold only `id`; such a node is accepted back on a later
+// request.
 type AppliedFilters struct {
 	// Applied app/connector filter nodes
 	Apps []App `json:"apps,omitzero"`
@@ -602,6 +682,67 @@ type AppliedFilters struct {
 	Records []Record `json:"records,omitzero"`
 	// Applied record filter nodes selected alone
 	RecordsExact []RecordsExact `json:"recordsExact,omitzero"`
+	// In a project chat, whether the chat's sources were narrowed when the question was asked. A reopened chat
+	// goes on with the project's own sources when `false`, and with the lists here, less the sources the question
+	// named with @ only (`mentioned` without `picked`), when `true`. A follow-up of the MCP server's chat tool
+	// does the same. Sent as `true` beside `noSources`, no source is searched even once the chat has left its
+	// project, except folders and records the request names itself in `filters`. When the request sent no
+	// `appliedFilters`, the server sets it from `filters` and `noSources`; it also stores empty `apps` and `kb`
+	// when the question was limited by dates, people or entity filters alone. In any other chat the web app sends
+	// `true` with a question asked while none of the chat's sources could be opened, so that the chat stays
+	// limited. Absent on older messages and otherwise.
+	//
+	Narrowed *bool `json:"narrowed,omitzero"`
+	// True when the question was also limited by `filters.people` or `filters.entityFilters` that are not stored
+	// here. The MCP server's chat tool can't repeat them, so its follow-up is answered with 422. Absent otherwise;
+	// ignored in a request.
+	//
+	LimitedFurther *bool `json:"limitedFurther,omitzero"`
+	// The Author clauses the person picked, for display and replay. Never used for retrieval: the machine-readable
+	// `filters.people` scopes the search. `labels` holds the display names the client chose, so a replayed chat shows
+	// the same chips; the server does not read them to find a person.
+	//
+	People []Person `json:"people,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedAfter *string `json:"createdAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedBefore *string `json:"createdBefore,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedAfter *string `json:"modifiedAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedBefore *string `json:"modifiedBefore,omitzero"`
 }
 
 func (a AppliedFilters) MarshalJSON() ([]byte, error) {
@@ -648,4 +789,702 @@ func (a *AppliedFilters) GetRecordsExact() []RecordsExact {
 		return nil
 	}
 	return a.RecordsExact
+}
+
+func (a *AppliedFilters) GetNarrowed() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.Narrowed
+}
+
+func (a *AppliedFilters) GetLimitedFurther() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.LimitedFurther
+}
+
+func (a *AppliedFilters) GetPeople() []Person {
+	if a == nil {
+		return nil
+	}
+	return a.People
+}
+
+func (a *AppliedFilters) GetCreatedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedAfter
+}
+
+func (a *AppliedFilters) GetCreatedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedBefore
+}
+
+func (a *AppliedFilters) GetModifiedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedAfter
+}
+
+func (a *AppliedFilters) GetModifiedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedBefore
+}
+
+type AppInputType string
+
+const (
+	AppInputTypeAppliedFilterNodeInput AppInputType = "AppliedFilterNode_input"
+	AppInputTypeRedactedSource         AppInputType = "RedactedSource"
+)
+
+type AppInput struct {
+	AppliedFilterNodeInput *AppliedFilterNodeInput `queryParam:"inline" union:"member"`
+	RedactedSource         *RedactedSource         `queryParam:"inline" union:"member"`
+
+	Type AppInputType
+}
+
+func CreateAppInputAppliedFilterNodeInput(appliedFilterNodeInput AppliedFilterNodeInput) AppInput {
+	typ := AppInputTypeAppliedFilterNodeInput
+
+	return AppInput{
+		AppliedFilterNodeInput: &appliedFilterNodeInput,
+		Type:                   typ,
+	}
+}
+
+func CreateAppInputRedactedSource(redactedSource RedactedSource) AppInput {
+	typ := AppInputTypeRedactedSource
+
+	return AppInput{
+		RedactedSource: &redactedSource,
+		Type:           typ,
+	}
+}
+
+func (u *AppInput) UnmarshalJSON(data []byte) (err error) {
+	previous := *u
+	*u = AppInput{}
+	defer func() {
+		if err != nil {
+			*u = previous
+		}
+	}()
+
+	var candidates []utils.UnionCandidate
+
+	// Collect all valid candidates
+	var appliedFilterNodeInput AppliedFilterNodeInput = AppliedFilterNodeInput{}
+	if err := utils.UnmarshalJSON(data, &appliedFilterNodeInput, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  AppInputTypeAppliedFilterNodeInput,
+			Value: &appliedFilterNodeInput,
+		})
+	}
+
+	var redactedSource RedactedSource = RedactedSource{}
+	if err := utils.UnmarshalJSON(data, &redactedSource, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  AppInputTypeRedactedSource,
+			Value: &redactedSource,
+		})
+	}
+
+	if len(candidates) == 0 {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for AppInput", string(data))
+	}
+
+	// Pick the best candidate using multi-stage filtering
+	best := utils.PickBestUnionCandidate(candidates, data)
+	if best == nil {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for AppInput", string(data))
+	}
+
+	// Set the union type and value based on the best candidate
+	u.Type = best.Type.(AppInputType)
+	switch best.Type {
+	case AppInputTypeAppliedFilterNodeInput:
+		u.AppliedFilterNodeInput = best.Value.(*AppliedFilterNodeInput)
+		return nil
+	case AppInputTypeRedactedSource:
+		u.RedactedSource = best.Value.(*RedactedSource)
+		return nil
+	}
+
+	return fmt.Errorf("could not unmarshal `%s` into any supported union types for AppInput", string(data))
+}
+
+func (u AppInput) MarshalJSON() ([]byte, error) {
+	if u.AppliedFilterNodeInput != nil {
+		return utils.MarshalJSON(u.AppliedFilterNodeInput, "", true)
+	}
+
+	if u.RedactedSource != nil {
+		return utils.MarshalJSON(u.RedactedSource, "", true)
+	}
+
+	return nil, errors.New("could not marshal union type AppInput: all fields are null")
+}
+
+type KbInputType string
+
+const (
+	KbInputTypeAppliedFilterNodeInput KbInputType = "AppliedFilterNode_input"
+	KbInputTypeRedactedSource         KbInputType = "RedactedSource"
+)
+
+type KbInput struct {
+	AppliedFilterNodeInput *AppliedFilterNodeInput `queryParam:"inline" union:"member"`
+	RedactedSource         *RedactedSource         `queryParam:"inline" union:"member"`
+
+	Type KbInputType
+}
+
+func CreateKbInputAppliedFilterNodeInput(appliedFilterNodeInput AppliedFilterNodeInput) KbInput {
+	typ := KbInputTypeAppliedFilterNodeInput
+
+	return KbInput{
+		AppliedFilterNodeInput: &appliedFilterNodeInput,
+		Type:                   typ,
+	}
+}
+
+func CreateKbInputRedactedSource(redactedSource RedactedSource) KbInput {
+	typ := KbInputTypeRedactedSource
+
+	return KbInput{
+		RedactedSource: &redactedSource,
+		Type:           typ,
+	}
+}
+
+func (u *KbInput) UnmarshalJSON(data []byte) (err error) {
+	previous := *u
+	*u = KbInput{}
+	defer func() {
+		if err != nil {
+			*u = previous
+		}
+	}()
+
+	var candidates []utils.UnionCandidate
+
+	// Collect all valid candidates
+	var appliedFilterNodeInput AppliedFilterNodeInput = AppliedFilterNodeInput{}
+	if err := utils.UnmarshalJSON(data, &appliedFilterNodeInput, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  KbInputTypeAppliedFilterNodeInput,
+			Value: &appliedFilterNodeInput,
+		})
+	}
+
+	var redactedSource RedactedSource = RedactedSource{}
+	if err := utils.UnmarshalJSON(data, &redactedSource, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  KbInputTypeRedactedSource,
+			Value: &redactedSource,
+		})
+	}
+
+	if len(candidates) == 0 {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for KbInput", string(data))
+	}
+
+	// Pick the best candidate using multi-stage filtering
+	best := utils.PickBestUnionCandidate(candidates, data)
+	if best == nil {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for KbInput", string(data))
+	}
+
+	// Set the union type and value based on the best candidate
+	u.Type = best.Type.(KbInputType)
+	switch best.Type {
+	case KbInputTypeAppliedFilterNodeInput:
+		u.AppliedFilterNodeInput = best.Value.(*AppliedFilterNodeInput)
+		return nil
+	case KbInputTypeRedactedSource:
+		u.RedactedSource = best.Value.(*RedactedSource)
+		return nil
+	}
+
+	return fmt.Errorf("could not unmarshal `%s` into any supported union types for KbInput", string(data))
+}
+
+func (u KbInput) MarshalJSON() ([]byte, error) {
+	if u.AppliedFilterNodeInput != nil {
+		return utils.MarshalJSON(u.AppliedFilterNodeInput, "", true)
+	}
+
+	if u.RedactedSource != nil {
+		return utils.MarshalJSON(u.RedactedSource, "", true)
+	}
+
+	return nil, errors.New("could not marshal union type KbInput: all fields are null")
+}
+
+type RecordGroupInputType string
+
+const (
+	RecordGroupInputTypeAppliedFilterNodeInput RecordGroupInputType = "AppliedFilterNode_input"
+	RecordGroupInputTypeRedactedSource         RecordGroupInputType = "RedactedSource"
+)
+
+type RecordGroupInput struct {
+	AppliedFilterNodeInput *AppliedFilterNodeInput `queryParam:"inline" union:"member"`
+	RedactedSource         *RedactedSource         `queryParam:"inline" union:"member"`
+
+	Type RecordGroupInputType
+}
+
+func CreateRecordGroupInputAppliedFilterNodeInput(appliedFilterNodeInput AppliedFilterNodeInput) RecordGroupInput {
+	typ := RecordGroupInputTypeAppliedFilterNodeInput
+
+	return RecordGroupInput{
+		AppliedFilterNodeInput: &appliedFilterNodeInput,
+		Type:                   typ,
+	}
+}
+
+func CreateRecordGroupInputRedactedSource(redactedSource RedactedSource) RecordGroupInput {
+	typ := RecordGroupInputTypeRedactedSource
+
+	return RecordGroupInput{
+		RedactedSource: &redactedSource,
+		Type:           typ,
+	}
+}
+
+func (u *RecordGroupInput) UnmarshalJSON(data []byte) (err error) {
+	previous := *u
+	*u = RecordGroupInput{}
+	defer func() {
+		if err != nil {
+			*u = previous
+		}
+	}()
+
+	var candidates []utils.UnionCandidate
+
+	// Collect all valid candidates
+	var appliedFilterNodeInput AppliedFilterNodeInput = AppliedFilterNodeInput{}
+	if err := utils.UnmarshalJSON(data, &appliedFilterNodeInput, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  RecordGroupInputTypeAppliedFilterNodeInput,
+			Value: &appliedFilterNodeInput,
+		})
+	}
+
+	var redactedSource RedactedSource = RedactedSource{}
+	if err := utils.UnmarshalJSON(data, &redactedSource, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  RecordGroupInputTypeRedactedSource,
+			Value: &redactedSource,
+		})
+	}
+
+	if len(candidates) == 0 {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordGroupInput", string(data))
+	}
+
+	// Pick the best candidate using multi-stage filtering
+	best := utils.PickBestUnionCandidate(candidates, data)
+	if best == nil {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordGroupInput", string(data))
+	}
+
+	// Set the union type and value based on the best candidate
+	u.Type = best.Type.(RecordGroupInputType)
+	switch best.Type {
+	case RecordGroupInputTypeAppliedFilterNodeInput:
+		u.AppliedFilterNodeInput = best.Value.(*AppliedFilterNodeInput)
+		return nil
+	case RecordGroupInputTypeRedactedSource:
+		u.RedactedSource = best.Value.(*RedactedSource)
+		return nil
+	}
+
+	return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordGroupInput", string(data))
+}
+
+func (u RecordGroupInput) MarshalJSON() ([]byte, error) {
+	if u.AppliedFilterNodeInput != nil {
+		return utils.MarshalJSON(u.AppliedFilterNodeInput, "", true)
+	}
+
+	if u.RedactedSource != nil {
+		return utils.MarshalJSON(u.RedactedSource, "", true)
+	}
+
+	return nil, errors.New("could not marshal union type RecordGroupInput: all fields are null")
+}
+
+type RecordInputType string
+
+const (
+	RecordInputTypeAppliedFilterNodeInput RecordInputType = "AppliedFilterNode_input"
+	RecordInputTypeRedactedSource         RecordInputType = "RedactedSource"
+)
+
+type RecordInput struct {
+	AppliedFilterNodeInput *AppliedFilterNodeInput `queryParam:"inline" union:"member"`
+	RedactedSource         *RedactedSource         `queryParam:"inline" union:"member"`
+
+	Type RecordInputType
+}
+
+func CreateRecordInputAppliedFilterNodeInput(appliedFilterNodeInput AppliedFilterNodeInput) RecordInput {
+	typ := RecordInputTypeAppliedFilterNodeInput
+
+	return RecordInput{
+		AppliedFilterNodeInput: &appliedFilterNodeInput,
+		Type:                   typ,
+	}
+}
+
+func CreateRecordInputRedactedSource(redactedSource RedactedSource) RecordInput {
+	typ := RecordInputTypeRedactedSource
+
+	return RecordInput{
+		RedactedSource: &redactedSource,
+		Type:           typ,
+	}
+}
+
+func (u *RecordInput) UnmarshalJSON(data []byte) (err error) {
+	previous := *u
+	*u = RecordInput{}
+	defer func() {
+		if err != nil {
+			*u = previous
+		}
+	}()
+
+	var candidates []utils.UnionCandidate
+
+	// Collect all valid candidates
+	var appliedFilterNodeInput AppliedFilterNodeInput = AppliedFilterNodeInput{}
+	if err := utils.UnmarshalJSON(data, &appliedFilterNodeInput, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  RecordInputTypeAppliedFilterNodeInput,
+			Value: &appliedFilterNodeInput,
+		})
+	}
+
+	var redactedSource RedactedSource = RedactedSource{}
+	if err := utils.UnmarshalJSON(data, &redactedSource, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  RecordInputTypeRedactedSource,
+			Value: &redactedSource,
+		})
+	}
+
+	if len(candidates) == 0 {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordInput", string(data))
+	}
+
+	// Pick the best candidate using multi-stage filtering
+	best := utils.PickBestUnionCandidate(candidates, data)
+	if best == nil {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordInput", string(data))
+	}
+
+	// Set the union type and value based on the best candidate
+	u.Type = best.Type.(RecordInputType)
+	switch best.Type {
+	case RecordInputTypeAppliedFilterNodeInput:
+		u.AppliedFilterNodeInput = best.Value.(*AppliedFilterNodeInput)
+		return nil
+	case RecordInputTypeRedactedSource:
+		u.RedactedSource = best.Value.(*RedactedSource)
+		return nil
+	}
+
+	return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordInput", string(data))
+}
+
+func (u RecordInput) MarshalJSON() ([]byte, error) {
+	if u.AppliedFilterNodeInput != nil {
+		return utils.MarshalJSON(u.AppliedFilterNodeInput, "", true)
+	}
+
+	if u.RedactedSource != nil {
+		return utils.MarshalJSON(u.RedactedSource, "", true)
+	}
+
+	return nil, errors.New("could not marshal union type RecordInput: all fields are null")
+}
+
+type RecordsExactInputType string
+
+const (
+	RecordsExactInputTypeAppliedFilterNodeInput RecordsExactInputType = "AppliedFilterNode_input"
+	RecordsExactInputTypeRedactedSource         RecordsExactInputType = "RedactedSource"
+)
+
+type RecordsExactInput struct {
+	AppliedFilterNodeInput *AppliedFilterNodeInput `queryParam:"inline" union:"member"`
+	RedactedSource         *RedactedSource         `queryParam:"inline" union:"member"`
+
+	Type RecordsExactInputType
+}
+
+func CreateRecordsExactInputAppliedFilterNodeInput(appliedFilterNodeInput AppliedFilterNodeInput) RecordsExactInput {
+	typ := RecordsExactInputTypeAppliedFilterNodeInput
+
+	return RecordsExactInput{
+		AppliedFilterNodeInput: &appliedFilterNodeInput,
+		Type:                   typ,
+	}
+}
+
+func CreateRecordsExactInputRedactedSource(redactedSource RedactedSource) RecordsExactInput {
+	typ := RecordsExactInputTypeRedactedSource
+
+	return RecordsExactInput{
+		RedactedSource: &redactedSource,
+		Type:           typ,
+	}
+}
+
+func (u *RecordsExactInput) UnmarshalJSON(data []byte) (err error) {
+	previous := *u
+	*u = RecordsExactInput{}
+	defer func() {
+		if err != nil {
+			*u = previous
+		}
+	}()
+
+	var candidates []utils.UnionCandidate
+
+	// Collect all valid candidates
+	var appliedFilterNodeInput AppliedFilterNodeInput = AppliedFilterNodeInput{}
+	if err := utils.UnmarshalJSON(data, &appliedFilterNodeInput, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  RecordsExactInputTypeAppliedFilterNodeInput,
+			Value: &appliedFilterNodeInput,
+		})
+	}
+
+	var redactedSource RedactedSource = RedactedSource{}
+	if err := utils.UnmarshalJSON(data, &redactedSource, "", true, nil); err == nil {
+		candidates = append(candidates, utils.UnionCandidate{
+			Type:  RecordsExactInputTypeRedactedSource,
+			Value: &redactedSource,
+		})
+	}
+
+	if len(candidates) == 0 {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordsExactInput", string(data))
+	}
+
+	// Pick the best candidate using multi-stage filtering
+	best := utils.PickBestUnionCandidate(candidates, data)
+	if best == nil {
+		return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordsExactInput", string(data))
+	}
+
+	// Set the union type and value based on the best candidate
+	u.Type = best.Type.(RecordsExactInputType)
+	switch best.Type {
+	case RecordsExactInputTypeAppliedFilterNodeInput:
+		u.AppliedFilterNodeInput = best.Value.(*AppliedFilterNodeInput)
+		return nil
+	case RecordsExactInputTypeRedactedSource:
+		u.RedactedSource = best.Value.(*RedactedSource)
+		return nil
+	}
+
+	return fmt.Errorf("could not unmarshal `%s` into any supported union types for RecordsExactInput", string(data))
+}
+
+func (u RecordsExactInput) MarshalJSON() ([]byte, error) {
+	if u.AppliedFilterNodeInput != nil {
+		return utils.MarshalJSON(u.AppliedFilterNodeInput, "", true)
+	}
+
+	if u.RedactedSource != nil {
+		return utils.MarshalJSON(u.RedactedSource, "", true)
+	}
+
+	return nil, errors.New("could not marshal union type RecordsExactInput: all fields are null")
+}
+
+// AppliedFiltersInput - Rich filter state selected by the user, for display and persistence. Of a request only
+// `narrowed` reaches a search, beside `noSources`.
+// This mirrors the active selection shown in the UI and is distinct from the
+// machine-readable `filters` field used for retrieval scoping.
+// On a saved user message it is what the request sent as `appliedFilters`, with its `recordIds` among `records`. When the
+// request sent none, it holds the ids the turn was narrowed to in `filters`, without
+// names, and it is absent when the request sent no `filters` either (in an agent chat:
+// the agent's own knowledge). A list the request left out stays absent (in an agent
+// chat: the agent's own sources of that kind, unless the scope selects record groups,
+// folders or records: then a left-out `apps` or `kb` is none of that kind, and the
+// lists sent are kept); an empty list stays empty (none of that kind). Its nodes may hold only `id`; such a node is accepted back on a later
+// request.
+type AppliedFiltersInput struct {
+	// Applied app/connector filter nodes
+	Apps []AppInput `json:"apps,omitzero"`
+	// Applied knowledge-base filter nodes
+	Kb []KbInput `json:"kb,omitzero"`
+	// Applied record-group filter nodes
+	RecordGroups []RecordGroupInput `json:"recordGroups,omitzero"`
+	// Applied folder and record filter nodes (each with everything under it)
+	Records []RecordInput `json:"records,omitzero"`
+	// Applied record filter nodes selected alone
+	RecordsExact []RecordsExactInput `json:"recordsExact,omitzero"`
+	// In a project chat, whether the chat's sources were narrowed when the question was asked. A reopened chat
+	// goes on with the project's own sources when `false`, and with the lists here, less the sources the question
+	// named with @ only (`mentioned` without `picked`), when `true`. A follow-up of the MCP server's chat tool
+	// does the same. Sent as `true` beside `noSources`, no source is searched even once the chat has left its
+	// project, except folders and records the request names itself in `filters`. When the request sent no
+	// `appliedFilters`, the server sets it from `filters` and `noSources`; it also stores empty `apps` and `kb`
+	// when the question was limited by dates, people or entity filters alone. In any other chat the web app sends
+	// `true` with a question asked while none of the chat's sources could be opened, so that the chat stays
+	// limited. Absent on older messages and otherwise.
+	//
+	Narrowed *bool `json:"narrowed,omitzero"`
+	// The Author clauses the person picked, for display and replay. Never used for retrieval: the machine-readable
+	// `filters.people` scopes the search. `labels` holds the display names the client chose, so a replayed chat shows
+	// the same chips; the server does not read them to find a person.
+	//
+	People []Person `json:"people,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedAfter *string `json:"createdAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedBefore *string `json:"createdBefore,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedAfter *string `json:"modifiedAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedBefore *string `json:"modifiedBefore,omitzero"`
+}
+
+func (a AppliedFiltersInput) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(a, "", false)
+}
+
+func (a *AppliedFiltersInput) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &a, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (a *AppliedFiltersInput) GetApps() []AppInput {
+	if a == nil {
+		return nil
+	}
+	return a.Apps
+}
+
+func (a *AppliedFiltersInput) GetKb() []KbInput {
+	if a == nil {
+		return nil
+	}
+	return a.Kb
+}
+
+func (a *AppliedFiltersInput) GetRecordGroups() []RecordGroupInput {
+	if a == nil {
+		return nil
+	}
+	return a.RecordGroups
+}
+
+func (a *AppliedFiltersInput) GetRecords() []RecordInput {
+	if a == nil {
+		return nil
+	}
+	return a.Records
+}
+
+func (a *AppliedFiltersInput) GetRecordsExact() []RecordsExactInput {
+	if a == nil {
+		return nil
+	}
+	return a.RecordsExact
+}
+
+func (a *AppliedFiltersInput) GetNarrowed() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.Narrowed
+}
+
+func (a *AppliedFiltersInput) GetPeople() []Person {
+	if a == nil {
+		return nil
+	}
+	return a.People
+}
+
+func (a *AppliedFiltersInput) GetCreatedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedAfter
+}
+
+func (a *AppliedFiltersInput) GetCreatedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedBefore
+}
+
+func (a *AppliedFiltersInput) GetModifiedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedAfter
+}
+
+func (a *AppliedFiltersInput) GetModifiedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedBefore
 }

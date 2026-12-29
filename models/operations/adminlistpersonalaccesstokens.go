@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type AdminListPersonalAccessTokensRequest struct {
@@ -41,7 +41,7 @@ func (a *AdminListPersonalAccessTokensRequest) GetLimit() *int64 {
 
 type AdminListPersonalAccessTokensResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// Every active personal access token in the org
+	// Every active personal access token in the org, and the unexpired ones of removed members
 	AdminPatListResponse *components.AdminPatListResponse
 }
 

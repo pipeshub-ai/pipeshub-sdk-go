@@ -1,14 +1,13 @@
 # AgentCreateConversationRequestProjectVisibility
 
-Only meaningful together with `projectId`. Overrides the
-project's default sharing behavior for this one conversation.
+Ignored: an agent conversation is never in a project.
 
 
 ## Example Usage
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.AgentCreateConversationRequestProjectVisibilityPrivate

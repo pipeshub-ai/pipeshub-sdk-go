@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"net/http"
 	"net/url"
 )
@@ -28,8 +28,8 @@ import (
 // **Session only**
 //   - Every `/personal-access-tokens/*` route requires the user's interactive
 //     session JWT. OAuth access tokens and personal access tokens (`phpat_...`)
-//     are rejected with `403`. `scopes` is capped at the instance's `MCP_SCOPES`,
-//     not at the caller's own token, so a narrowly scoped token could otherwise
+//     are rejected with `403`. `scopes` is capped by the caller's role, not by
+//     the caller's own token, so a narrowly scoped token could otherwise
 //     mint itself a full-scope, non-expiring PAT.
 //
 // **How it's issued**
@@ -43,10 +43,21 @@ import (
 //     It's shown exactly once, at creation.
 //
 // **Expiry and scopes**
-//   - `expiryDays`: `30` (default), `90`, `365`, or `never`.
-//   - Scopes default to the org's full configured `MCP_SCOPES` set if none
-//     are requested; `GET /personal-access-tokens/scopes` lists what's
-//     available.
+//   - `expiryDays`: `7`, `30` (default), `90`, or `365`.
+//   - A PAT may carry any scope an OAuth app registered by the same user
+//     may carry (admin-only scopes for org admins only), except a scope from
+//     the stock `MCP_SCOPES` list that the instance's `MCP_SCOPES` leaves out.
+//   - Scopes default to the instance's `MCP_SCOPES` set (cut to what the
+//     caller may hold) if none are requested; `GET
+//     /personal-access-tokens/scopes` lists what's available.
+//
+// **What a token can see**
+//   - `knowledgeLimit` on create limits the token to the sources, record
+//     groups, folders and records it names; omit it for everything the
+//     owner can see.
+//   - `PATCH /personal-access-tokens/{tokenId}` changes it later. The token
+//     and its secret stay the same, and the new limit applies from the
+//     token's next request.
 //
 // **Admin visibility**
 //   - Regular members only ever see and revoke their own tokens.
@@ -77,6 +88,8 @@ func newPersonalAccessTokens(rootSDK *Pipeshub, sdkConfig config.SDKConfiguratio
 //
 // Shares the same per-user rate limiter as `/oauth-clients/*`
 // (default 1000 req/min, `MAX_OAUTH_CLIENT_REQUESTS_PER_MINUTE`).
+//
+// Needs an interactive user session: an OAuth access token or a personal access token gets `403`.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *PersonalAccessTokens) ListPersonalAccessTokens(ctx context.Context, opts ...operations.Option) (*operations.ListPersonalAccessTokensResponse, error) {
@@ -259,32 +272,9 @@ func (s *PersonalAccessTokens) ListPersonalAccessTokens(ctx context.Context, opt
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 401:
-		switch {
-		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-
-			var out apierrors.ApplicationJSONErrorResponse
-			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
-				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
-			}
-
-			out.HTTPMeta = components.HTTPMetadata{
-				Request:  req,
-				Response: httpRes,
-			}
-			return nil, &out
-		default:
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
-		}
 	case httpRes.StatusCode == 400:
+		fallthrough
+	case httpRes.StatusCode == 401:
 		fallthrough
 	case httpRes.StatusCode == 403:
 		switch {
@@ -319,7 +309,7 @@ func (s *PersonalAccessTokens) ListPersonalAccessTokens(ctx context.Context, opt
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -395,9 +385,11 @@ func (s *PersonalAccessTokens) ListPersonalAccessTokens(ctx context.Context, opt
 // that org — the same signing, hashing, and revocation machinery as
 // `/oauth2/token`, reused rather than duplicated.
 //
-// `scopes` is validated against the org's configured `MCP_SCOPES`
-// env var, not the full role-aware OAuth-app scope catalog — a
-// non-admin can request any scope in that set.
+// `scopes` is validated against the caller's role, as for an OAuth app
+// the caller registers: a member may request any scope except the
+// admin-only ones, an org admin any scope. A scope from the stock
+// `MCP_SCOPES` list that the instance's `MCP_SCOPES` leaves out is
+// refused, so an operator can still narrow PATs that way.
 //
 // **Session only.** The bearer token must be the user's interactive
 // session JWT. OAuth access tokens and personal access tokens
@@ -608,7 +600,7 @@ func (s *PersonalAccessTokens) CreatePersonalAccessToken(ctx context.Context, re
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -633,7 +625,7 @@ func (s *PersonalAccessTokens) CreatePersonalAccessToken(ctx context.Context, re
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -700,12 +692,16 @@ func (s *PersonalAccessTokens) CreatePersonalAccessToken(ctx context.Context, re
 }
 
 // ListPersonalAccessTokenScopes - List scopes available for a new personal access token
-// Returns the org's configured `MCP_SCOPES` as a flat array of scope
-// definitions, for populating the create-token scope picker. Unlike
-// `GET /oauth-clients/scopes`, this is **not** grouped by category and
-// **not** role-aware — every org member sees the same set, since PAT
-// scope selection isn't gated by admin status. The handler reads no query
+// Returns the scopes the caller may grant a new PAT as a flat array of
+// scope definitions, for populating the create-token scope picker: what
+// `GET /oauth-clients/scopes` offers the same caller (admin-only scopes
+// for org admins only), less `offline_access` (a PAT gets no refresh
+// token) and any stock `MCP_SCOPES` scope the instance's `MCP_SCOPES`
+// leaves out.
+// Unlike that route, it is **not** grouped by category. The handler reads no query
 // parameters and ignores any that are sent.
+//
+// Needs an interactive user session: an OAuth access token or a personal access token gets `403`.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *PersonalAccessTokens) ListPersonalAccessTokenScopes(ctx context.Context, opts ...operations.Option) (*operations.ListPersonalAccessTokenScopesResponse, error) {
@@ -888,32 +884,9 @@ func (s *PersonalAccessTokens) ListPersonalAccessTokenScopes(ctx context.Context
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 401:
-		switch {
-		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-
-			var out apierrors.ApplicationJSONErrorResponse
-			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
-				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
-			}
-
-			out.HTTPMeta = components.HTTPMetadata{
-				Request:  req,
-				Response: httpRes,
-			}
-			return nil, &out
-		default:
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
-		}
 	case httpRes.StatusCode == 400:
+		fallthrough
+	case httpRes.StatusCode == 401:
 		fallthrough
 	case httpRes.StatusCode == 403:
 		switch {
@@ -948,7 +921,316 @@ func (s *PersonalAccessTokens) ListPersonalAccessTokenScopes(ctx context.Context
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 500:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode >= 400 && httpRes.StatusCode < 500:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
+	case httpRes.StatusCode >= 500 && httpRes.StatusCode < 600:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
+	default:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("unknown status code returned", httpRes.StatusCode, string(rawBody), httpRes)
+	}
+
+	return res, nil
+
+}
+
+// UpdatePersonalAccessTokenKnowledgeLimit - Change what one of your own personal access tokens can see
+// Replaces the token's knowledge limit, scoped to
+// `{tokenId, clientId, callerUserId}`: a caller can only change their own
+// live (not revoked, not expired) token. The token and its secret stay
+// the same, so nothing that uses it needs updating. The new limit applies
+// from the token's next request, and never reaches more than the owner
+// can see. Send `null` to let the token see everything its owner can.
+//
+// Session only, like every `/personal-access-tokens/*` route: a token can
+// never change its own limit.
+//
+// If set, this operation will use [Security.BearerAuth] from the global security.
+func (s *PersonalAccessTokens) UpdatePersonalAccessTokenKnowledgeLimit(ctx context.Context, tokenID string, body components.UpdatePatKnowledgeLimitRequest, opts ...operations.Option) (*operations.UpdatePersonalAccessTokenKnowledgeLimitResponse, error) {
+	request := operations.UpdatePersonalAccessTokenKnowledgeLimitRequest{
+		TokenID: tokenID,
+		Body:    body,
+	}
+
+	o := operations.Options{}
+	supportedOptions := []string{
+		operations.SupportedOptionRetries,
+		operations.SupportedOptionTimeout,
+	}
+
+	for _, opt := range opts {
+		if err := opt(&o, supportedOptions...); err != nil {
+			return nil, fmt.Errorf("error applying option: %w", err)
+		}
+	}
+
+	var baseURL string
+	if o.ServerURL == nil {
+		baseURL = utils.ReplaceParameters(s.sdkConfiguration.GetServerDetails())
+	} else {
+		baseURL = *o.ServerURL
+	}
+	opURL, err := utils.GenerateURL(ctx, baseURL, "/personal-access-tokens/{tokenId}", request, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error generating URL: %w", err)
+	}
+
+	hookCtx := hooks.HookContext{
+		SDK:              s.rootSDK,
+		SDKConfiguration: s.sdkConfiguration,
+		BaseURL:          baseURL,
+		Context:          ctx,
+		OperationID:      "updatePersonalAccessTokenKnowledgeLimit",
+		OAuth2Scopes:     nil,
+		SecuritySource:   s.sdkConfiguration.Security,
+	}
+	bodyReader, reqContentType, err := utils.SerializeRequestBody(ctx, request, false, false, "Body", "json", `request:"mediaType=application/json"`)
+	if err != nil {
+		return nil, err
+	}
+
+	timeout := o.Timeout
+	if timeout == nil {
+		timeout = s.sdkConfiguration.Timeout
+	}
+
+	if timeout != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, *timeout)
+		defer cancel()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "PATCH", opURL, bodyReader)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", s.sdkConfiguration.UserAgent)
+	if reqContentType != "" {
+		req.Header.Set("Content-Type", reqContentType)
+	}
+
+	if err := utils.PopulateSecurity(ctx, req, s.sdkConfiguration.Security, "BearerAuth"); err != nil {
+		return nil, err
+	}
+
+	for k, v := range o.SetHeaders {
+		req.Header.Set(k, v)
+	}
+
+	globalRetryConfig := s.sdkConfiguration.RetryConfig
+	retryConfig := o.Retries
+	if retryConfig == nil {
+		if globalRetryConfig != nil {
+			retryConfig = globalRetryConfig
+		}
+	}
+
+	var httpRes *http.Response
+	if retryConfig != nil {
+		httpRes, err = utils.Retry(ctx, utils.Retries{
+			Config: retryConfig,
+			StatusCodes: []string{
+				"429",
+				"500",
+				"502",
+				"503",
+				"504",
+			},
+		}, func() (*http.Response, error) {
+			if req.Body != nil && req.Body != http.NoBody && req.GetBody != nil {
+				copyBody, err := req.GetBody()
+
+				if err != nil {
+					return nil, err
+				}
+
+				req.Body = copyBody
+			}
+
+			req, err = s.hooks.BeforeRequest(hooks.BeforeRequestContext{HookContext: hookCtx}, req)
+			if err != nil {
+				if retry.IsPermanentError(err) || retry.IsTemporaryError(err) {
+					return nil, err
+				}
+
+				return nil, retry.Permanent(err)
+			}
+
+			httpRes, err := s.sdkConfiguration.Client.Do(req)
+			if err != nil || httpRes == nil {
+				if err != nil {
+					err = fmt.Errorf("error sending request: %w", err)
+				} else {
+					err = fmt.Errorf("error sending request: no response")
+				}
+
+				_, err = s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, nil, err)
+			}
+			return httpRes, err
+		})
+
+		if err != nil {
+			return nil, err
+		} else {
+			httpRes, err = s.hooks.AfterSuccess(hooks.AfterSuccessContext{HookContext: hookCtx}, httpRes)
+			if err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		req, err = s.hooks.BeforeRequest(hooks.BeforeRequestContext{HookContext: hookCtx}, req)
+		if err != nil {
+			return nil, err
+		}
+
+		httpRes, err = s.sdkConfiguration.Client.Do(req)
+		if err != nil || httpRes == nil {
+			if err != nil {
+				err = fmt.Errorf("error sending request: %w", err)
+			} else {
+				err = fmt.Errorf("error sending request: no response")
+			}
+
+			_, err = s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, nil, err)
+			return nil, err
+		} else if utils.MatchStatusCodes([]string{"4XX", "5XX"}, httpRes.StatusCode) {
+			_httpRes, err := s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, httpRes, nil)
+			if err != nil {
+				return nil, err
+			} else if _httpRes != nil {
+				httpRes = _httpRes
+			}
+		} else {
+			httpRes, err = s.hooks.AfterSuccess(hooks.AfterSuccessContext{HookContext: hookCtx}, httpRes)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	res := &operations.UpdatePersonalAccessTokenKnowledgeLimitResponse{
+		HTTPMeta: components.HTTPMetadata{
+			Request:  req,
+			Response: httpRes,
+		},
+	}
+
+	switch {
+	case httpRes.StatusCode == 200:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out components.UpdatePatKnowledgeLimitResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, err
+			}
+
+			res.UpdatePatKnowledgeLimitResponse = &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 400:
+		fallthrough
+	case httpRes.StatusCode == 401:
+		fallthrough
+	case httpRes.StatusCode == 403:
+		fallthrough
+	case httpRes.StatusCode == 404:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 429:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1021,6 +1303,8 @@ func (s *PersonalAccessTokens) ListPersonalAccessTokenScopes(ctx context.Context
 // `pat-system:<orgId>` client. Revocation takes effect immediately: the
 // token's next verification attempt fails, including one already in
 // flight.
+//
+// Needs an interactive user session: an OAuth access token or a personal access token gets `403`.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *PersonalAccessTokens) RevokePersonalAccessToken(ctx context.Context, tokenID string, body *components.RevokePatRequest, opts ...operations.Option) (*operations.RevokePersonalAccessTokenResponse, error) {
@@ -1217,7 +1501,11 @@ func (s *PersonalAccessTokens) RevokePersonalAccessToken(ctx context.Context, to
 		}
 	case httpRes.StatusCode == 400:
 		fallthrough
+	case httpRes.StatusCode == 401:
+		fallthrough
 	case httpRes.StatusCode == 403:
+		fallthrough
+	case httpRes.StatusCode == 404:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -1242,33 +1530,6 @@ func (s *PersonalAccessTokens) RevokePersonalAccessToken(ctx context.Context, to
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
-	case httpRes.StatusCode == 401:
-		fallthrough
-	case httpRes.StatusCode == 404:
-		switch {
-		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-
-			var out apierrors.ApplicationJSONErrorResponse
-			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
-				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
-			}
-
-			out.HTTPMeta = components.HTTPMetadata{
-				Request:  req,
-				Response: httpRes,
-			}
-			return nil, &out
-		default:
-			rawBody, err := utils.ConsumeRawBody(httpRes)
-			if err != nil {
-				return nil, err
-			}
-			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
-		}
 	case httpRes.StatusCode == 429:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
@@ -1277,7 +1538,7 @@ func (s *PersonalAccessTokens) RevokePersonalAccessToken(ctx context.Context, to
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1345,7 +1606,8 @@ func (s *PersonalAccessTokens) RevokePersonalAccessToken(ctx context.Context, to
 
 // AdminListPersonalAccessTokens - Admin: list every active personal access token in the org
 // Lists every active personal access token across every member of the
-// org, paginated, with each token's owner attached (including owners
+// org, and the unexpired ones that stopped working when their owner was
+// removed (`isRevoked: true`), paginated, with each token's owner attached (including owners
 // who've since been deleted from the org — see `ownerDeleted` on
 // `AdminPatListItem`). For incident response: a departed employee or a
 // compromised laptop, where only the token's own creator could
@@ -1358,6 +1620,8 @@ func (s *PersonalAccessTokens) RevokePersonalAccessToken(ctx context.Context, to
 // `403` even for an invalid `page` or `limit`. Query parameters other than
 // `page` and `limit` are ignored. A page past the end answers `200` with an
 // empty `data` array.
+//
+// Needs an interactive user session: an OAuth access token or a personal access token gets `403`.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *PersonalAccessTokens) AdminListPersonalAccessTokens(ctx context.Context, page *int64, limit *int64, opts ...operations.Option) (*operations.AdminListPersonalAccessTokensResponse, error) {
@@ -1561,7 +1825,7 @@ func (s *PersonalAccessTokens) AdminListPersonalAccessTokens(ctx context.Context
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1586,7 +1850,7 @@ func (s *PersonalAccessTokens) AdminListPersonalAccessTokens(ctx context.Context
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1658,6 +1922,11 @@ func (s *PersonalAccessTokens) AdminListPersonalAccessTokens(ctx context.Context
 // `DELETE /personal-access-tokens/{tokenId}`. Requires org-admin
 // privileges (`userAdminCheck`); a non-admin caller gets `403`
 // (`ForbiddenError`), same as `GET /personal-access-tokens/admin`.
+//
+// A token that stopped working when its owner was removed (`isRevoked: true`
+// in that list) leaves the list.
+//
+// Needs an interactive user session: an OAuth access token or a personal access token gets `403`.
 //
 // If set, this operation will use [Security.BearerAuth] from the global security.
 func (s *PersonalAccessTokens) AdminRevokePersonalAccessToken(ctx context.Context, tokenID string, body *components.RevokePatRequest, opts ...operations.Option) (*operations.AdminRevokePersonalAccessTokenResponse, error) {
@@ -1866,7 +2135,7 @@ func (s *PersonalAccessTokens) AdminRevokePersonalAccessToken(ctx context.Contex
 				return nil, err
 			}
 
-			var out apierrors.ApplicationJSONErrorResponse
+			var out apierrors.ErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -1891,7 +2160,7 @@ func (s *PersonalAccessTokens) AdminRevokePersonalAccessToken(ctx context.Contex
 				return nil, err
 			}
 
-			var out apierrors.OAuthClientManagementRateLimitError
+			var out apierrors.RateLimitErrorResponse
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}

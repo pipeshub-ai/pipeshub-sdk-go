@@ -5,7 +5,9 @@ package components
 // OAuthUserInfoResponse - OpenID Connect UserInfo Response.
 // Contains claims about the authenticated user.
 type OAuthUserInfoResponse struct {
-	// User ID
+	// Subject identifier (OpenID Connect Core 5.3.2), the user's ID
+	Sub string `json:"sub"`
+	// User ID, the same value as `sub`
 	UserID string `json:"user_id"`
 	// Full name
 	Name *string `json:"name,omitzero"`
@@ -17,10 +19,15 @@ type OAuthUserInfoResponse struct {
 	Email *string `json:"email,omitzero"`
 	// Whether email has been verified
 	EmailVerified *bool `json:"email_verified,omitzero"`
-	// Profile picture URL
-	Picture *string `json:"picture,omitzero"`
 	// Last profile update timestamp (Unix epoch)
 	UpdatedAt *int64 `json:"updated_at,omitzero"`
+}
+
+func (o *OAuthUserInfoResponse) GetSub() string {
+	if o == nil {
+		return ""
+	}
+	return o.Sub
 }
 
 func (o *OAuthUserInfoResponse) GetUserID() string {
@@ -63,13 +70,6 @@ func (o *OAuthUserInfoResponse) GetEmailVerified() *bool {
 		return nil
 	}
 	return o.EmailVerified
-}
-
-func (o *OAuthUserInfoResponse) GetPicture() *string {
-	if o == nil {
-		return nil
-	}
-	return o.Picture
 }
 
 func (o *OAuthUserInfoResponse) GetUpdatedAt() *int64 {

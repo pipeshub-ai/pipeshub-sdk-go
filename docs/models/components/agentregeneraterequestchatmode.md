@@ -4,7 +4,7 @@
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.AgentRegenerateRequestChatModeQuick
@@ -13,6 +13,11 @@ value := components.AgentRegenerateRequestChatModeQuick
 
 ## Values
 
-| Name                                  | Value                                 |
-| ------------------------------------- | ------------------------------------- |
-| `AgentRegenerateRequestChatModeQuick` | quick                                 |
+| Name                                         | Value                                        |
+| -------------------------------------------- | -------------------------------------------- |
+| `AgentRegenerateRequestChatModeQuick`        | quick                                        |
+| `AgentRegenerateRequestChatModeAuto`         | auto                                         |
+| `AgentRegenerateRequestChatModeReact`        | react                                        |
+| `AgentRegenerateRequestChatModeDeep`         | deep                                         |
+| `AgentRegenerateRequestChatModePlanExecute`  | planExecute                                  |
+| `AgentRegenerateRequestChatModeVerification` | verification                                 |

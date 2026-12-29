@@ -5,8 +5,8 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type UpdateOAuthAppRequestAllowedGrantType string
@@ -97,13 +97,19 @@ type UpdateOAuthAppRequest struct {
 	// Allowed redirect URIs (up to 10). Required when `authorization_code` grant type is enabled.
 	// Preserved in the database even if `authorization_code` is removed from grant types.
 	// Each URI must parse as a URL (`VALIDATION_ERROR` otherwise), and the service then refuses with
-	// `400 OAUTH_INVALID_REDIRECT_URI` any URI that is not `https:` and whose host is not `localhost` or
-	// `127.0.0.1` (any scheme is let through on those two hosts), or that carries a fragment.
+	// `400 OAUTH_INVALID_REDIRECT_URI` any URI that is not `https:` and whose host is not `localhost`,
+	// `127.0.0.1` or `[::1]`, or that carries a fragment (a lone `#` too), a user name or password, a `*`,
+	// whitespace, or `https:` without its `//`. On those loopback hosts `http:` and an app's own
+	// scheme are accepted, but never `javascript:`, `data:`, `file:`, `vbscript:`, `blob:`, `about:`,
+	// `filesystem:`, `ftp:`, `ws:` or `wss:`.
 	// The one exception is the literal `cursor://anysphere.cursor-mcp/oauth/callback`.
-	// Both checks use WHATWG `new URL()`, so the scheme and a `localhost` host match in any case,
-	// `https:` may be followed by any number of `/` or `\` (or none), and surrounding whitespace is
-	// allowed and trimmed before the URI is stored; the URI is otherwise stored as sent. `https://`
-	// with no host does not parse. The pattern approximates these rules.
+	// A URI the app already has stored is kept on update even when these rules would refuse it as new
+	// (for example an `http:` URI on a non-loopback host registered earlier), unless its scheme is one
+	// that can run script (`javascript:`, `data:`, `file:`, `vbscript:`, `blob:`, `about:`,
+	// `filesystem:`) or it does not parse. The authorize endpoint also refuses a `redirect_uri` with such
+	// a scheme, or one that does not parse, even when it is stored (`redirect_uri scheme is not allowed`).
+	// Both checks use WHATWG `new URL()`, so the scheme and a `localhost` host match in any case. The
+	// URI is stored as sent. `https://` with no host does not parse. The pattern approximates these rules.
 	//
 	RedirectUris      []string                                `json:"redirectUris,omitzero"`
 	AllowedGrantTypes []UpdateOAuthAppRequestAllowedGrantType `json:"allowedGrantTypes,omitzero"`

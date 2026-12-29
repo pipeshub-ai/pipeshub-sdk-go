@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 	"time"
 )
 
@@ -16,6 +16,15 @@ type CreateConversationResponseMeta struct {
 	Timestamp time.Time `json:"timestamp"`
 	// Total handler duration in milliseconds.
 	Duration int64 `json:"duration"`
+	// Present only when a source the caller can reach is syncing or updating permissions, or the check of what the
+	// caller may read could not be made, so results may be incomplete. Codes only; the client words them. A notice
+	// names only a connector the caller can already see, never a record, container or person.
+	//
+	AccessNotices []AccessNotices `json:"accessNotices,omitzero"`
+	// Present (`true`) only when a search behind the answer was answered from a
+	// partial search, so the answer may be based on incomplete results.
+	//
+	SearchDegraded *bool `json:"searchDegraded,omitzero"`
 }
 
 func (c CreateConversationResponseMeta) MarshalJSON() ([]byte, error) {
@@ -48,6 +57,20 @@ func (c *CreateConversationResponseMeta) GetDuration() int64 {
 		return 0
 	}
 	return c.Duration
+}
+
+func (c *CreateConversationResponseMeta) GetAccessNotices() []AccessNotices {
+	if c == nil {
+		return nil
+	}
+	return c.AccessNotices
+}
+
+func (c *CreateConversationResponseMeta) GetSearchDegraded() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.SearchDegraded
 }
 
 // CreateConversationResponse - Envelope returned by `POST /conversations/create`. Contains the

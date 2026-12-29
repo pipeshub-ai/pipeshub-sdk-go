@@ -4,10 +4,10 @@ package apierrors
 
 import (
 	"encoding/json"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
-// RateLimitErrorResponse - Rate-limit error payload (shape differs from standard error responses).
+// RateLimitErrorResponse - The body every limiter in `rate-limit.middleware.ts` sends (the app-wide one and a route's own). It is not the `ErrorResponse` envelope: it carries `retryAfter` and no `requestId`.
 type RateLimitErrorResponse struct {
 	Error_   components.RateLimitErrorResponseError `json:"error"`
 	HTTPMeta components.HTTPMetadata                `json:"-"`

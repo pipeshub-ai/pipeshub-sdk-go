@@ -3,7 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -33,6 +34,19 @@ type AgentConversationDetailSharedWith struct {
 	ID          *string                             `json:"_id,omitzero"`
 	UserID      *string                             `json:"userId,omitzero"`
 	AccessLevel *AgentConversationDetailAccessLevel `json:"accessLevel,omitzero"`
+	// When the person was given access.
+	AddedAt *time.Time `json:"addedAt,omitzero"`
+}
+
+func (a AgentConversationDetailSharedWith) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(a, "", false)
+}
+
+func (a *AgentConversationDetailSharedWith) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &a, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (a *AgentConversationDetailSharedWith) GetID() *string {
@@ -54,6 +68,13 @@ func (a *AgentConversationDetailSharedWith) GetAccessLevel() *AgentConversationD
 		return nil
 	}
 	return a.AccessLevel
+}
+
+func (a *AgentConversationDetailSharedWith) GetAddedAt() *time.Time {
+	if a == nil {
+		return nil
+	}
+	return a.AddedAt
 }
 
 type AgentConversationDetailStatus string
@@ -100,16 +121,36 @@ type AgentConversationDetail struct {
 	// Present on conversations the caller received via share. Identifies the
 	// conversation initiator (the only user who can share a chat).
 	//
-	SharedBy *ConversationSharedBy            `json:"sharedBy,omitzero"`
+	SharedBy *ConversationSharedBy `json:"sharedBy,omitzero"`
+	// The conversation runs on the durable agent harness. A client reads
+	// which harness the chat is on from this, not from its latest answer.
+	//
+	Durable *bool `json:"durable,omitzero"`
+	// Where a forked conversation was copied from. Present only on a fork.
+	//
+	ForkedFrom *ConversationForkOrigin `json:"forkedFrom,omitzero"`
+	// The caller's own forks of this conversation, oldest first. Absent when there are none.
+	Forks []ConversationFork `json:"forks,omitzero"`
+	// ADR-SCH-02: the schedule whose firing made this conversation (a classic chat turn run as the schedule's owner). Absent on every other conversation.
+	Origin   *ConversationScheduleOrigin      `json:"origin,omitzero"`
 	Messages []AgentConversationDetailMessage `json:"messages"`
 	// AI model configuration recorded against a conversation or message.
 	ModelInfo *ConversationModelInfo `json:"modelInfo,omitzero"`
 	// Message pagination returned inside the `conversation` object. The
-	// handler paginates backwards from the end of the stored message array,
-	// then sorts the selected page in memory before serialization.
+	// handler paginates backwards from the end of the stored message array.
+	// The selected page keeps the stored order, unless `sortBy` names
+	// `messageType` or `content`, which sorts the page by that field.
 	//
 	Pagination AgentConversationDetailPagination `json:"pagination"`
 	Access     AgentConversationDetailAccess     `json:"access"`
+	// The conversation's change counter when the page was read. A client that follows
+	// changes asks for those after this value.
+	//
+	Rev *int64 `json:"rev,omitzero"`
+	// The run still answering in this conversation, which the caller can follow; `null` when none
+	// is. Absent when the server does not run conversations as durable runs.
+	//
+	ActiveRunID optionalnullable.OptionalNullable[string] `json:"activeRunId,omitzero"`
 }
 
 func (a AgentConversationDetail) MarshalJSON() ([]byte, error) {
@@ -186,6 +227,34 @@ func (a *AgentConversationDetail) GetSharedBy() *ConversationSharedBy {
 	return a.SharedBy
 }
 
+func (a *AgentConversationDetail) GetDurable() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.Durable
+}
+
+func (a *AgentConversationDetail) GetForkedFrom() *ConversationForkOrigin {
+	if a == nil {
+		return nil
+	}
+	return a.ForkedFrom
+}
+
+func (a *AgentConversationDetail) GetForks() []ConversationFork {
+	if a == nil {
+		return nil
+	}
+	return a.Forks
+}
+
+func (a *AgentConversationDetail) GetOrigin() *ConversationScheduleOrigin {
+	if a == nil {
+		return nil
+	}
+	return a.Origin
+}
+
 func (a *AgentConversationDetail) GetMessages() []AgentConversationDetailMessage {
 	if a == nil {
 		return []AgentConversationDetailMessage{}
@@ -212,4 +281,18 @@ func (a *AgentConversationDetail) GetAccess() AgentConversationDetailAccess {
 		return AgentConversationDetailAccess{}
 	}
 	return a.Access
+}
+
+func (a *AgentConversationDetail) GetRev() *int64 {
+	if a == nil {
+		return nil
+	}
+	return a.Rev
+}
+
+func (a *AgentConversationDetail) GetActiveRunID() optionalnullable.OptionalNullable[string] {
+	if a == nil {
+		return nil
+	}
+	return a.ActiveRunID
 }

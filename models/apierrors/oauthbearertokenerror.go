@@ -3,8 +3,7 @@
 package apierrors
 
 import (
-	"encoding/json"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // OAuthBearerTokenError - Error body written by the OAuth bearer-token middleware (RFC 6750 Section 3.1) on routes
@@ -28,6 +27,5 @@ type OAuthBearerTokenError struct {
 var _ error = &OAuthBearerTokenError{}
 
 func (e *OAuthBearerTokenError) Error() string {
-	data, _ := json.Marshal(e)
-	return string(data)
+	return e.ErrorDescription
 }

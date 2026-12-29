@@ -1,37 +1,27 @@
 # ExpiryDays
 
-Token lifetime. Defaults to `30` if omitted — a token minted
-without an explicit choice shouldn't default to the longest
-lifetime. `"never"` is stored as a ~100-year expiry (the
-underlying schema field is required and TTL-indexed, so there's
-no literal null option). Any other value, including `null` and the
-string `"30"`, is a `400` validation error.
+Token lifetime in days. Defaults to `30` if omitted. Any other
+value, including `"never"`, `null` and the string `"30"`, is a
+`400` validation error. Tokens created earlier keep the
+expiry they were issued with.
 
 
-
-## Supported Types
-
-### ExpiryDaysEnum
+## Example Usage
 
 ```go
-expiryDays := components.CreateExpiryDaysExpiryDaysEnum(components.ExpiryDaysEnum{/* values here */})
+import (
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+)
+
+value := components.ExpiryDaysSeven
 ```
 
-### ExpiryDaysNever
 
-```go
-expiryDays := components.CreateExpiryDaysExpiryDaysNever(components.ExpiryDaysNever{/* values here */})
-```
+## Values
 
-## Union Discrimination
-
-Use the `Type` field to determine which variant is active, then access the corresponding field:
-
-```go
-switch expiryDays.Type {
-	case components.ExpiryDaysTypeExpiryDaysEnum:
-		// expiryDays.ExpiryDaysEnum is populated
-	case components.ExpiryDaysTypeExpiryDaysNever:
-		// expiryDays.ExpiryDaysNever is populated
-}
-```
+| Name                                 | Value                                |
+| ------------------------------------ | ------------------------------------ |
+| `ExpiryDaysSeven`                    | 7                                    |
+| `ExpiryDaysThirty`                   | 30                                   |
+| `ExpiryDaysNinety`                   | 90                                   |
+| `ExpiryDaysThreeHundredAndSixtyFive` | 365                                  |

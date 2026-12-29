@@ -6,7 +6,7 @@ Agent-level reasoning effort used when a chat request omits its own.
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.AgentCreateRequestDefaultReasoningEffortNone

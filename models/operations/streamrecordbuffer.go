@@ -3,7 +3,7 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 	"io"
 )
 
@@ -15,7 +15,7 @@ type StreamRecordBufferRequest struct {
 	//
 	ConvertTo *string `queryParam:"style=form,explode=true,name=convertTo"`
 	// Registry version to pin ARTIFACT record content to. Omit to stream
-	// the latest version. Ignored for non-artifact records. Must be written as digits
+	// the latest version you can open. Ignored for non-artifact records. Must be written as digits
 	// only; anything else (`-1`, `1.5`, an empty value) or sending it more than once is
 	// refused with `400`.
 	//

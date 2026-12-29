@@ -5,15 +5,16 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
 // QueryParamSource - `owned` — owner list (`userId` filter only).
 // `shared` — explicit share grant list (`isShared` + `sharedWith`). Includes agent
-// conversations shared with the caller; those rows carry `agentKey`.
+// conversations shared with the caller; those rows carry `agentKey`. Chats in a project
+// are left out unless `search` or `projectId` is given (see the description above).
 // Defaults to `owned` when omitted.
 type QueryParamSource string
 
@@ -135,7 +136,8 @@ func (e *GetAllConversationsSharedEnum) UnmarshalJSON(data []byte) error {
 type GetAllConversationsRequest struct {
 	// `owned` — owner list (`userId` filter only).
 	// `shared` — explicit share grant list (`isShared` + `sharedWith`). Includes agent
-	// conversations shared with the caller; those rows carry `agentKey`.
+	// conversations shared with the caller; those rows carry `agentKey`. Chats in a project
+	// are left out unless `search` or `projectId` is given (see the description above).
 	// Defaults to `owned` when omitted.
 	//
 	Source *QueryParamSource `default:"owned" queryParam:"style=form,explode=true,name=source"`
@@ -151,8 +153,14 @@ type GetAllConversationsRequest struct {
 	// Sort direction. Defaults to `desc` unless set to `asc`.
 	SortOrder *GetAllConversationsSortOrderEnum `queryParam:"style=form,explode=true,name=sortOrder"`
 	// When set, restricts results to that conversation ID (if visible under the chosen `source`).
+	// With `search`, that conversation is listed when it matches.
+	//
 	ConversationID *string `queryParam:"style=form,explode=true,name=conversationId"`
-	// Case-insensitive match on title and message content (max 1000 characters).
+	// Case-insensitive match (max 1000 characters) on the title of every listed conversation, and
+	// on message content only in the caller's own conversations: their own questions and answers,
+	// never tool output. A conversation shared with the caller or visible through a project
+	// matches by title alone.
+	//
 	Search *string `queryParam:"style=form,explode=true,name=search"`
 	// Filter by `createdAt` ≥ this instant. Must be a full ISO 8601
 	// date-time with `Z` or a numeric offset; a bare date is refused.
@@ -287,8 +295,9 @@ func (e *GetAllConversationsSourceResponse) IsExact() bool {
 }
 
 type GetAllConversationsPagination struct {
-	Page        *int64 `json:"page,omitzero"`
-	Limit       *int64 `json:"limit,omitzero"`
+	Page  *int64 `json:"page,omitzero"`
+	Limit *int64 `json:"limit,omitzero"`
+	// Matches, counted up to 1,000. `hasNextPage` is exact past that.
 	TotalCount  *int64 `json:"totalCount,omitzero"`
 	TotalPages  *int64 `json:"totalPages,omitzero"`
 	HasNextPage *bool  `json:"hasNextPage,omitzero"`

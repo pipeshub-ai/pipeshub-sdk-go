@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type CreateConnectorRequestConfig struct {
@@ -50,11 +50,10 @@ type CreateConnectorRequest struct {
 	// `type` from the registry
 	ConnectorType string `json:"connectorType"`
 	InstanceName  string `json:"instanceName"`
-	// Scope determines visibility and access control for connectors:<br>
-	// <ul>
-	// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-	// <li><code>personal</code> - Private to the creating user only</li>
-	// </ul>
+	// Scope determines visibility and access control for connectors:
+	//
+	// - `team` - Available to all users in the organization (admin-only creation)
+	// - `personal` - Private to the creating user only
 	//
 	Scope ConnectorScope `json:"scope"`
 	// One of the type's `supportedAuthTypes`; defaults to the first

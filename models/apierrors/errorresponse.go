@@ -4,7 +4,7 @@ package apierrors
 
 import (
 	"encoding/json"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // ErrorResponse - Standard error envelope returned by all errors routed through `ErrorMiddleware`.
@@ -12,8 +12,13 @@ import (
 // The `code` field is a machine-readable string identifying the error type (e.g.
 // `HTTP_UNAUTHORIZED`, `HTTP_NOT_FOUND`, `VALIDATION_ERROR`, `INTERNAL_ERROR`).
 type ErrorResponse struct {
-	Error_   components.ErrorResponseError `json:"error"`
-	HTTPMeta components.HTTPMetadata       `json:"-"`
+	// Present only when a source the caller can reach is syncing or updating permissions, or the check of what the
+	// caller may read could not be made, so results may be incomplete. Codes only; the client words them. A notice
+	// names only a connector the caller can already see, never a record, container or person.
+	//
+	AccessNotices []components.AccessNotices    `json:"accessNotices,omitzero"`
+	Error_        components.ErrorResponseError `json:"error"`
+	HTTPMeta      components.HTTPMetadata       `json:"-"`
 }
 
 var _ error = &ErrorResponse{}

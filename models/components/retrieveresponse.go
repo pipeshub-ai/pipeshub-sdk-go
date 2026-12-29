@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type RetrieveResponse struct {
@@ -12,7 +12,10 @@ type RetrieveResponse struct {
 	Chunks    []RetrieveChunk `json:"chunks"`
 	// True when part of the search could not run (for example a source timed out).
 	Incomplete bool `json:"incomplete"`
-	// Why `chunks` is empty, when it is; `null` when the search gave no reason. Absent when `chunks` is not empty.
+	// Why `chunks` is empty, when it is; `null` when the search gave no reason. When `chunks` is not
+	// empty, present only with `incomplete: true` and says why the chunks may be incomplete (for example
+	// `Some sources couldn't be read just now, so these results are incomplete.`).
+	//
 	Message optionalnullable.OptionalNullable[string] `json:"message,omitzero"`
 }
 

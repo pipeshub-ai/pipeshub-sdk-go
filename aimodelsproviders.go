@@ -6,13 +6,13 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
 	"net/http"
 )
 
@@ -48,6 +48,9 @@ func newAIModelsProviders(rootSDK *Pipeshub, sdkConfig config.SDKConfiguration, 
 //     `configuration.defaultReasoningEffort` (or, when that is unset, a
 //     top-level `defaultReasoningEffort`) holds a valid effort. It is left out
 //     when no default is stored.
+//   - `locality: local` is included on every model of an entry the admin
+//     declared local (a model server on this deployment's private network).
+//     It is left out otherwise.
 //   - When no providers of the requested type are configured the endpoint still
 //     returns HTTP **200** with an empty `models` array — this is **not** an error.
 //
@@ -271,6 +274,8 @@ func (s *AIModelsProviders) GetAvailableModelsByType(ctx context.Context, modelT
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)

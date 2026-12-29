@@ -3,17 +3,47 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"encoding/json"
+	"fmt"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
-// AuthenticateFinalResponse - All authentication steps complete; JWT tokens returned
+// Session - Present when the refresh token was set as the `sessionCookie` cookie.
+type Session string
+
+const (
+	SessionCookie Session = "cookie"
+)
+
+func (e Session) ToPointer() *Session {
+	return &e
+}
+func (e *Session) UnmarshalJSON(data []byte) error {
+	var v string
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	switch v {
+	case "cookie":
+		*e = Session(v)
+		return nil
+	default:
+		return fmt.Errorf("invalid value for Session: %v", v)
+	}
+}
+
+// AuthenticateFinalResponse - All authentication steps complete. The access token is in the body; the refresh token is
+// in the body (`refreshToken`) unless the request sent `x-pipeshub-session: cookie`, in which
+// case it is set as the HttpOnly session cookie and the body says `session: cookie` instead.
 type AuthenticateFinalResponse struct {
 	// Success message
 	Message string `json:"message"`
 	// JWT access token (1 hour expiry)
 	AccessToken string `json:"accessToken"`
-	// JWT refresh token (7 days expiry)
-	RefreshToken string `json:"refreshToken"`
+	// JWT refresh token (7 days expiry). Absent when it was set as the session cookie.
+	RefreshToken *string `json:"refreshToken,omitzero"`
+	// Present when the refresh token was set as the `sessionCookie` cookie.
+	Session *Session `json:"session,omitzero"`
 }
 
 func (a AuthenticateFinalResponse) MarshalJSON() ([]byte, error) {
@@ -41,9 +71,16 @@ func (a *AuthenticateFinalResponse) GetAccessToken() string {
 	return a.AccessToken
 }
 
-func (a *AuthenticateFinalResponse) GetRefreshToken() string {
+func (a *AuthenticateFinalResponse) GetRefreshToken() *string {
 	if a == nil {
-		return ""
+		return nil
 	}
 	return a.RefreshToken
+}
+
+func (a *AuthenticateFinalResponse) GetSession() *Session {
+	if a == nil {
+		return nil
+	}
+	return a.Session
 }

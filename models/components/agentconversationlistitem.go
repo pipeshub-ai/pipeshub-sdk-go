@@ -5,8 +5,8 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -61,6 +61,19 @@ type AgentConversationListItemSharedWith struct {
 	ID          *string                                         `json:"_id,omitzero"`
 	UserID      *string                                         `json:"userId,omitzero"`
 	AccessLevel *AgentConversationListItemSharedWithAccessLevel `json:"accessLevel,omitzero"`
+	// When the person was given access.
+	AddedAt *time.Time `json:"addedAt,omitzero"`
+}
+
+func (a AgentConversationListItemSharedWith) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(a, "", false)
+}
+
+func (a *AgentConversationListItemSharedWith) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &a, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (a *AgentConversationListItemSharedWith) GetID() *string {
@@ -82,6 +95,13 @@ func (a *AgentConversationListItemSharedWith) GetAccessLevel() *AgentConversatio
 		return nil
 	}
 	return a.AccessLevel
+}
+
+func (a *AgentConversationListItemSharedWith) GetAddedAt() *time.Time {
+	if a == nil {
+		return nil
+	}
+	return a.AddedAt
 }
 
 type AgentConversationListItemConversationError struct {
@@ -202,6 +222,30 @@ func (e *AgentConversationListItemAccessLevel) IsExact() bool {
 	return false
 }
 
+// AgentConversationListItemRole - The caller's role in the conversation, read from its owner and shares.
+type AgentConversationListItemRole string
+
+const (
+	AgentConversationListItemRoleOwner        AgentConversationListItemRole = "owner"
+	AgentConversationListItemRoleCollaborator AgentConversationListItemRole = "collaborator"
+	AgentConversationListItemRoleViewer       AgentConversationListItemRole = "viewer"
+)
+
+func (e AgentConversationListItemRole) ToPointer() *AgentConversationListItemRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *AgentConversationListItemRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "owner", "collaborator", "viewer":
+			return true
+		}
+	}
+	return false
+}
+
 // AgentConversationListItemProjectVisibility - Only meaningful when `projectId` is set. `project` exposes the
 // conversation to every member of the linked project.
 type AgentConversationListItemProjectVisibility string
@@ -231,7 +275,11 @@ func (e *AgentConversationListItemProjectVisibility) IsExact() bool {
 // in `sharedWithMeConversations` also omit `sharedWith` because the
 // secondary query explicitly deselects that field before serialization.
 type AgentConversationListItem struct {
-	ID *string `json:"_id,omitzero"`
+	// ADR-UI-01 D2: the conversation's run state for the caller (working, needs you, finished unseen); absent while the agent harness is off or the state could not be read
+	HarnessState *AgentHarnessConversationRunState `json:"harnessState,omitzero"`
+	// The conversation's change counter.
+	Rev *int64  `json:"rev,omitzero"`
+	ID  *string `json:"_id,omitzero"`
 	// Agent identifier from the route path
 	AgentKey   *string                          `json:"agentKey,omitzero"`
 	UserID     *string                          `json:"userId,omitzero"`
@@ -267,6 +315,8 @@ type AgentConversationListItem struct {
 	// explicit share grant is attached to the serialized row.
 	//
 	AccessLevel *AgentConversationListItemAccessLevel `json:"accessLevel,omitzero"`
+	// The caller's role in the conversation, read from its owner and shares.
+	Role *AgentConversationListItemRole `json:"role,omitzero"`
 	// Present on conversations the caller received via share. Identifies the
 	// conversation initiator (the only user who can share a chat).
 	//
@@ -288,6 +338,20 @@ func (a *AgentConversationListItem) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	return nil
+}
+
+func (a *AgentConversationListItem) GetHarnessState() *AgentHarnessConversationRunState {
+	if a == nil {
+		return nil
+	}
+	return a.HarnessState
+}
+
+func (a *AgentConversationListItem) GetRev() *int64 {
+	if a == nil {
+		return nil
+	}
+	return a.Rev
 }
 
 func (a *AgentConversationListItem) GetID() *string {
@@ -456,6 +520,13 @@ func (a *AgentConversationListItem) GetAccessLevel() *AgentConversationListItemA
 		return nil
 	}
 	return a.AccessLevel
+}
+
+func (a *AgentConversationListItem) GetRole() *AgentConversationListItemRole {
+	if a == nil {
+		return nil
+	}
+	return a.Role
 }
 
 func (a *AgentConversationListItem) GetSharedBy() *ConversationSharedBy {

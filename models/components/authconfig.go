@@ -2,6 +2,10 @@
 
 package components
 
+import (
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+)
+
 // AuthConfig - Organization authentication configuration. Supports 1-3 authentication steps for multi-factor authentication.
 // **Validation Rules:**
 // - Minimum 1 step, maximum 3 steps
@@ -11,6 +15,22 @@ package components
 type AuthConfig struct {
 	// List of authentication steps in order
 	AuthMethods []AuthStep `json:"authMethods"`
+	// Sign-in methods held back now, left out of `authMethods`: `samlSso` while the
+	// install's license does not cover SSO, or the install has had more users than its
+	// license covers for over 14 days. A saved policy keeps them.
+	//
+	UnavailableMethods []string `json:"unavailableMethods,omitzero"`
+}
+
+func (a AuthConfig) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(a, "", false)
+}
+
+func (a *AuthConfig) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &a, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (a *AuthConfig) GetAuthMethods() []AuthStep {
@@ -18,4 +38,11 @@ func (a *AuthConfig) GetAuthMethods() []AuthStep {
 		return []AuthStep{}
 	}
 	return a.AuthMethods
+}
+
+func (a *AuthConfig) GetUnavailableMethods() []string {
+	if a == nil {
+		return nil
+	}
+	return a.UnavailableMethods
 }

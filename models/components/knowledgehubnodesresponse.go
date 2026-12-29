@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // CurrentNode - Node being browsed when `parentId` is in the path; `null` at root.
@@ -93,9 +93,40 @@ type KnowledgeHubNodesResponsePagination struct {
 	// Items in the whole result. For a search by a connected app
 	// limited to spaces, folders or files, the matches found so far: it can
 	// grow from page to page and is final once `hasNext` is false.
+	// Otherwise exact unless `totalCapped` is `true`. Counted on the first page
+	// and carried by the cursor, so it reflects access when it was counted: a
+	// later page carries that count even if the caller has since lost access to
+	// an item in it (the page's rows are always checked). The next page
+	// requested once the carried count is more than five minutes old counts
+	// again; nothing recounts between requests.
 	//
 	TotalItems int64 `json:"totalItems"`
-	// Number of pages. `null` when the request pages by `cursor`.
+	// `true` when `totalItems` may not be exact. Only the PostgreSQL graph store
+	// sets it. Usually `totalItems` is then lower than the real number: the part
+	// of the count checked item by item stops at 10,000, or covers only part of a
+	// very large or slow-to-check connector, folder or group. In the sidebar
+	// (`onlyContainers`) it can rarely include an item that a finished check would
+	// leave out. Page with `hasNext` and `nextCursor`; don't use `totalItems` or
+	// `totalPages` to detect the end. Items counted another way, and totals across
+	// connectors, are added on top, so a capped total can exceed 10,000. The counts
+	// by type add up to `totalItems`. When `exactTotalAvailable` is `true`, the
+	// exact number can be asked for. Absent on older servers, which count exactly:
+	// treat a missing value as `false`.
+	//
+	TotalCapped *bool `json:"totalCapped,omitzero"`
+	// `true` when `totalItems` is a quick count that may not be exact and every
+	// item can be counted on request: send the listing's first request again (its
+	// own filters, without `cursor` and `page`), with `include=exactTotal` and
+	// `limit=1`. That can take a few seconds, so show the
+	// page first. Its answer can still have `totalCapped` set, for example while
+	// a source is syncing. `false` while Exact Totals in All Records is off in Labs
+	// (`ENABLE_KH_EXACT_TOTALS`, the default). Absent on older servers: treat a
+	// missing value as `false`.
+	//
+	ExactTotalAvailable *bool `json:"exactTotalAvailable,omitzero"`
+	// `ceil(totalItems / limit)` (0 when `totalItems` is 0). `null` when the request
+	// pages by `cursor`.
+	//
 	TotalPages *int64 `json:"totalPages"`
 	HasNext    bool   `json:"hasNext"`
 	HasPrev    bool   `json:"hasPrev"`
@@ -130,6 +161,20 @@ func (k *KnowledgeHubNodesResponsePagination) GetTotalItems() int64 {
 		return 0
 	}
 	return k.TotalItems
+}
+
+func (k *KnowledgeHubNodesResponsePagination) GetTotalCapped() *bool {
+	if k == nil {
+		return nil
+	}
+	return k.TotalCapped
+}
+
+func (k *KnowledgeHubNodesResponsePagination) GetExactTotalAvailable() *bool {
+	if k == nil {
+		return nil
+	}
+	return k.ExactTotalAvailable
 }
 
 func (k *KnowledgeHubNodesResponsePagination) GetTotalPages() *int64 {
@@ -256,19 +301,34 @@ func (s *Size) GetLte() optionalnullable.OptionalNullable[int64] {
 
 // KnowledgeHubNodesResponseApplied - Echo of applied filters; unused slots are JSON `null`.
 type KnowledgeHubNodesResponseApplied struct {
-	Q              *string    `json:"q"`
-	NodeTypes      []string   `json:"nodeTypes"`
-	RecordTypes    []string   `json:"recordTypes"`
-	Origins        []string   `json:"origins"`
-	ConnectorIds   []string   `json:"connectorIds"`
-	IndexingStatus []string   `json:"indexingStatus"`
-	CreatedAt      *CreatedAt `json:"createdAt"`
-	UpdatedAt      *UpdatedAt `json:"updatedAt"`
-	Size           *Size      `json:"size"`
+	Q            *string  `json:"q"`
+	NodeTypes    []string `json:"nodeTypes"`
+	RecordTypes  []string `json:"recordTypes"`
+	Origins      []string `json:"origins"`
+	ConnectorIds []string `json:"connectorIds"`
+	// The author ids the listing used (the cursor's, when one was sent), as sent, whether or not an id names anyone. Absent or `null` when none.
+	AuthorIds optionalnullable.OptionalNullable[[]string] `json:"authorIds,omitzero"`
+	// The last modified by ids the listing used (the cursor's, when one was sent), as sent, whether or not an id names anyone. Absent or `null` when none.
+	ModifierIds    optionalnullable.OptionalNullable[[]string] `json:"modifierIds,omitzero"`
+	IndexingStatus []string                                    `json:"indexingStatus"`
+	CreatedAt      *CreatedAt                                  `json:"createdAt"`
+	UpdatedAt      *UpdatedAt                                  `json:"updatedAt"`
+	Size           *Size                                       `json:"size"`
 	// Effective sort field after server normalisation.
 	SortBy string `json:"sortBy"`
 	// Effective sort order after server normalisation.
 	SortOrder string `json:"sortOrder"`
+}
+
+func (k KnowledgeHubNodesResponseApplied) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(k, "", false)
+}
+
+func (k *KnowledgeHubNodesResponseApplied) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &k, "", false, nil); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (k *KnowledgeHubNodesResponseApplied) GetQ() *string {
@@ -304,6 +364,20 @@ func (k *KnowledgeHubNodesResponseApplied) GetConnectorIds() []string {
 		return nil
 	}
 	return k.ConnectorIds
+}
+
+func (k *KnowledgeHubNodesResponseApplied) GetAuthorIds() optionalnullable.OptionalNullable[[]string] {
+	if k == nil {
+		return nil
+	}
+	return k.AuthorIds
+}
+
+func (k *KnowledgeHubNodesResponseApplied) GetModifierIds() optionalnullable.OptionalNullable[[]string] {
+	if k == nil {
+		return nil
+	}
+	return k.ModifierIds
 }
 
 func (k *KnowledgeHubNodesResponseApplied) GetIndexingStatus() []string {
@@ -490,10 +564,13 @@ func (i *Item) GetCount() int64 {
 	return i.Count
 }
 
-// Counts - Present when `include=counts`; otherwise `null`.
+// Counts - Present when `include=counts`; otherwise `null`. Counted and carried with `pagination.totalItems`, also through pages that do not ask for them. A later page that asks for counts with a cursor that carries no per-type counts counts the whole result again, `totalItems` too.
 type Counts struct {
 	Items []Item `json:"items"`
-	Total int64  `json:"total"`
+	// Total number of nodes; may not be exact when `capped` is `true`.
+	Total int64 `json:"total"`
+	// `true` when `total` and the counts may not be exact, as for `pagination.totalCapped`. Treat a missing value as `false`.
+	Capped *bool `json:"capped,omitzero"`
 }
 
 func (c *Counts) GetItems() []Item {
@@ -508,6 +585,13 @@ func (c *Counts) GetTotal() int64 {
 		return 0
 	}
 	return c.Total
+}
+
+func (c *Counts) GetCapped() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.Capped
 }
 
 // Permissions - Present when `include=permissions`; otherwise `null`.
@@ -583,6 +667,13 @@ func (p *Permissions) GetCollectionRole() optionalnullable.OptionalNullable[stri
 type KnowledgeHubNodesResponse struct {
 	// Deepest a collection folder may be nested; a folder directly in the collection is depth 1.
 	MaxFolderDepth int64 `json:"maxFolderDepth"`
+	// Ids of the sources left out of this listing because their copy is not made yet (just connected, or right after an upgrade); the others are listed. Ask again in a moment. Absent when none.
+	NotReady []string `json:"notReady,omitzero"`
+	// `true` when nothing could be listed because the source is still being prepared (its copy is not finished yet):
+	// `items` is empty, the totals are 0 and there is no cursor to page on with. Ask again in a moment; the rows are
+	// listed once the copy is done. Absent otherwise.
+	//
+	Preparing *bool `json:"preparing,omitzero"`
 	// Always `true` on HTTP 200. Failures use 4xx/5xx error envelopes, not this body shape.
 	//lint:ignore U1000 accessed via reflection for JSON marshaling
 	success bool `const:"true" json:"success"`
@@ -612,7 +703,7 @@ type KnowledgeHubNodesResponse struct {
 	Filters    KnowledgeHubNodesResponseFilters    `json:"filters"`
 	// Present when `include=breadcrumbs`; otherwise `null`.
 	Breadcrumbs []Breadcrumb `json:"breadcrumbs"`
-	// Present when `include=counts`; otherwise `null`.
+	// Present when `include=counts`; otherwise `null`. Counted and carried with `pagination.totalItems`, also through pages that do not ask for them. A later page that asks for counts with a cursor that carries no per-type counts counts the whole result again, `totalItems` too.
 	Counts *Counts `json:"counts"`
 	// Present when `include=permissions`; otherwise `null`.
 	Permissions *Permissions `json:"permissions"`
@@ -634,6 +725,20 @@ func (k *KnowledgeHubNodesResponse) GetMaxFolderDepth() int64 {
 		return 0
 	}
 	return k.MaxFolderDepth
+}
+
+func (k *KnowledgeHubNodesResponse) GetNotReady() []string {
+	if k == nil {
+		return nil
+	}
+	return k.NotReady
+}
+
+func (k *KnowledgeHubNodesResponse) GetPreparing() *bool {
+	if k == nil {
+		return nil
+	}
+	return k.Preparing
 }
 
 func (k *KnowledgeHubNodesResponse) GetSuccess() bool {

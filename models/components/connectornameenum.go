@@ -34,6 +34,7 @@ const (
 	ConnectorNameEnumJiraDataCenter               ConnectorNameEnum = "JIRA DATA CENTER"
 	ConnectorNameEnumJiraDataCenterPersonal       ConnectorNameEnum = "JIRA DATA CENTER PERSONAL"
 	ConnectorNameEnumBox                          ConnectorNameEnum = "BOX"
+	ConnectorNameEnumBoxPersonal                  ConnectorNameEnum = "BOX PERSONAL"
 	ConnectorNameEnumNextcloud                    ConnectorNameEnum = "NEXTCLOUD"
 	ConnectorNameEnumDropbox                      ConnectorNameEnum = "DROPBOX"
 	ConnectorNameEnumDropboxPersonal              ConnectorNameEnum = "DROPBOX PERSONAL"
@@ -46,6 +47,7 @@ const (
 	ConnectorNameEnumSalesforce                   ConnectorNameEnum = "SALESFORCE"
 	ConnectorNameEnumS3                           ConnectorNameEnum = "S3"
 	ConnectorNameEnumMinio                        ConnectorNameEnum = "MINIO"
+	ConnectorNameEnumCloudflareR2                 ConnectorNameEnum = "CLOUDFLARE R2"
 	ConnectorNameEnumGcs                          ConnectorNameEnum = "GCS"
 	ConnectorNameEnumAzureBlob                    ConnectorNameEnum = "AZURE BLOB"
 	ConnectorNameEnumAzureFiles                   ConnectorNameEnum = "AZURE FILES"
@@ -78,7 +80,7 @@ func (e ConnectorNameEnum) ToPointer() *ConnectorNameEnum {
 func (e *ConnectorNameEnum) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "DRIVE", "DRIVE WORKSPACE", "GMAIL", "GMAIL WORKSPACE", "CALENDAR", "ONEDRIVE", "SHAREPOINT ONLINE", "OUTLOOK", "OUTLOOK PERSONAL", "OUTLOOK CALENDAR", "MICROSOFT TEAMS", "NOTION", "NOTION PERSONAL", "SLACK", "SLACK WORKSPACE", "KB", "CONFLUENCE", "CONFLUENCE DATA CENTER", "CONFLUENCE DATA CENTER PERSONAL", "JIRA", "JIRA PERSONAL", "JIRA CLOUD PERSONAL", "JIRA DATA CENTER", "JIRA DATA CENTER PERSONAL", "BOX", "NEXTCLOUD", "DROPBOX", "DROPBOX PERSONAL", "WEB", "BOOKSTACK", "DRUPAL WIKI", "GITHUB", "GITHUB TEAMS", "SERVICENOW", "SALESFORCE", "S3", "MINIO", "GCS", "AZURE BLOB", "AZURE FILES", "LINEAR", "ZAMMAD", "ZENDESK", "ZOOM", "GITLAB", "GITLAB PERSONAL", "SNOWFLAKE", "POSTGRESQL", "MARIADB", "UNKNOWN", "RSS", "LOCAL_FS", "CODING_SANDBOX", "DATABASE_SANDBOX", "IMAGE_GENERATION", "ATTACHMENTS", "DEMO", "SMB", "CIFS":
+		case "DRIVE", "DRIVE WORKSPACE", "GMAIL", "GMAIL WORKSPACE", "CALENDAR", "ONEDRIVE", "SHAREPOINT ONLINE", "OUTLOOK", "OUTLOOK PERSONAL", "OUTLOOK CALENDAR", "MICROSOFT TEAMS", "NOTION", "NOTION PERSONAL", "SLACK", "SLACK WORKSPACE", "KB", "CONFLUENCE", "CONFLUENCE DATA CENTER", "CONFLUENCE DATA CENTER PERSONAL", "JIRA", "JIRA PERSONAL", "JIRA CLOUD PERSONAL", "JIRA DATA CENTER", "JIRA DATA CENTER PERSONAL", "BOX", "BOX PERSONAL", "NEXTCLOUD", "DROPBOX", "DROPBOX PERSONAL", "WEB", "BOOKSTACK", "DRUPAL WIKI", "GITHUB", "GITHUB TEAMS", "SERVICENOW", "SALESFORCE", "S3", "MINIO", "CLOUDFLARE R2", "GCS", "AZURE BLOB", "AZURE FILES", "LINEAR", "ZAMMAD", "ZENDESK", "ZOOM", "GITLAB", "GITLAB PERSONAL", "SNOWFLAKE", "POSTGRESQL", "MARIADB", "UNKNOWN", "RSS", "LOCAL_FS", "CODING_SANDBOX", "DATABASE_SANDBOX", "IMAGE_GENERATION", "ATTACHMENTS", "DEMO", "SMB", "CIFS":
 			return true
 		}
 	}

@@ -4,163 +4,44 @@ package components
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
-type ExpiryDaysNever string
+// ExpiryDays - Token lifetime in days. Defaults to `30` if omitted. Any other
+// value, including `"never"`, `null` and the string `"30"`, is a
+// `400` validation error. Tokens created earlier keep the
+// expiry they were issued with.
+type ExpiryDays int64
 
 const (
-	ExpiryDaysNeverNever ExpiryDaysNever = "never"
+	ExpiryDaysSeven                    ExpiryDays = 7
+	ExpiryDaysThirty                   ExpiryDays = 30
+	ExpiryDaysNinety                   ExpiryDays = 90
+	ExpiryDaysThreeHundredAndSixtyFive ExpiryDays = 365
 )
 
-func (e ExpiryDaysNever) ToPointer() *ExpiryDaysNever {
+func (e ExpiryDays) ToPointer() *ExpiryDays {
 	return &e
 }
-func (e *ExpiryDaysNever) UnmarshalJSON(data []byte) error {
-	var v string
-	if err := json.Unmarshal(data, &v); err != nil {
-		return err
-	}
-	switch v {
-	case "never":
-		*e = ExpiryDaysNever(v)
-		return nil
-	default:
-		return fmt.Errorf("invalid value for ExpiryDaysNever: %v", v)
-	}
-}
-
-type ExpiryDaysEnum int64
-
-const (
-	ExpiryDaysEnumThirty                   ExpiryDaysEnum = 30
-	ExpiryDaysEnumNinety                   ExpiryDaysEnum = 90
-	ExpiryDaysEnumThreeHundredAndSixtyFive ExpiryDaysEnum = 365
-)
-
-func (e ExpiryDaysEnum) ToPointer() *ExpiryDaysEnum {
-	return &e
-}
-func (e *ExpiryDaysEnum) UnmarshalJSON(data []byte) error {
+func (e *ExpiryDays) UnmarshalJSON(data []byte) error {
 	var v int64
 	if err := json.Unmarshal(data, &v); err != nil {
 		return err
 	}
 	switch v {
+	case 7:
+		fallthrough
 	case 30:
 		fallthrough
 	case 90:
 		fallthrough
 	case 365:
-		*e = ExpiryDaysEnum(v)
+		*e = ExpiryDays(v)
 		return nil
 	default:
-		return fmt.Errorf("invalid value for ExpiryDaysEnum: %v", v)
+		return fmt.Errorf("invalid value for ExpiryDays: %v", v)
 	}
-}
-
-type ExpiryDaysType string
-
-const (
-	ExpiryDaysTypeExpiryDaysEnum  ExpiryDaysType = "expiryDays_enum"
-	ExpiryDaysTypeExpiryDaysNever ExpiryDaysType = "expiryDays_Never"
-)
-
-// ExpiryDays - Token lifetime. Defaults to `30` if omitted — a token minted
-// without an explicit choice shouldn't default to the longest
-// lifetime. `"never"` is stored as a ~100-year expiry (the
-// underlying schema field is required and TTL-indexed, so there's
-// no literal null option). Any other value, including `null` and the
-// string `"30"`, is a `400` validation error.
-type ExpiryDays struct {
-	ExpiryDaysEnum  *ExpiryDaysEnum  `queryParam:"inline" union:"member"`
-	ExpiryDaysNever *ExpiryDaysNever `queryParam:"inline" union:"member"`
-
-	Type ExpiryDaysType
-}
-
-func CreateExpiryDaysExpiryDaysEnum(expiryDaysEnum ExpiryDaysEnum) ExpiryDays {
-	typ := ExpiryDaysTypeExpiryDaysEnum
-
-	return ExpiryDays{
-		ExpiryDaysEnum: &expiryDaysEnum,
-		Type:           typ,
-	}
-}
-
-func CreateExpiryDaysExpiryDaysNever(expiryDaysNever ExpiryDaysNever) ExpiryDays {
-	typ := ExpiryDaysTypeExpiryDaysNever
-
-	return ExpiryDays{
-		ExpiryDaysNever: &expiryDaysNever,
-		Type:            typ,
-	}
-}
-
-func (u *ExpiryDays) UnmarshalJSON(data []byte) (err error) {
-	previous := *u
-	*u = ExpiryDays{}
-	defer func() {
-		if err != nil {
-			*u = previous
-		}
-	}()
-
-	var candidates []utils.UnionCandidate
-
-	// Collect all valid candidates
-	var expiryDaysEnum ExpiryDaysEnum = ExpiryDaysEnum(0)
-	if err := utils.UnmarshalJSON(data, &expiryDaysEnum, "", true, nil); err == nil {
-		candidates = append(candidates, utils.UnionCandidate{
-			Type:  ExpiryDaysTypeExpiryDaysEnum,
-			Value: &expiryDaysEnum,
-		})
-	}
-
-	var expiryDaysNever ExpiryDaysNever = ExpiryDaysNever("")
-	if err := utils.UnmarshalJSON(data, &expiryDaysNever, "", true, nil); err == nil {
-		candidates = append(candidates, utils.UnionCandidate{
-			Type:  ExpiryDaysTypeExpiryDaysNever,
-			Value: &expiryDaysNever,
-		})
-	}
-
-	if len(candidates) == 0 {
-		return fmt.Errorf("could not unmarshal `%s` into any supported union types for ExpiryDays", string(data))
-	}
-
-	// Pick the best candidate using multi-stage filtering
-	best := utils.PickBestUnionCandidate(candidates, data)
-	if best == nil {
-		return fmt.Errorf("could not unmarshal `%s` into any supported union types for ExpiryDays", string(data))
-	}
-
-	// Set the union type and value based on the best candidate
-	u.Type = best.Type.(ExpiryDaysType)
-	switch best.Type {
-	case ExpiryDaysTypeExpiryDaysEnum:
-		u.ExpiryDaysEnum = best.Value.(*ExpiryDaysEnum)
-		return nil
-	case ExpiryDaysTypeExpiryDaysNever:
-		u.ExpiryDaysNever = best.Value.(*ExpiryDaysNever)
-		return nil
-	}
-
-	return fmt.Errorf("could not unmarshal `%s` into any supported union types for ExpiryDays", string(data))
-}
-
-func (u ExpiryDays) MarshalJSON() ([]byte, error) {
-	if u.ExpiryDaysEnum != nil {
-		return utils.MarshalJSON(u.ExpiryDaysEnum, "", true)
-	}
-
-	if u.ExpiryDaysNever != nil {
-		return utils.MarshalJSON(u.ExpiryDaysNever, "", true)
-	}
-
-	return nil, errors.New("could not marshal union type ExpiryDays: all fields are null")
 }
 
 // CreatePatRequest - Request to create a personal access token (`createPatTokenSchema` in `pat.validators.ts`).
@@ -168,25 +49,28 @@ func (u ExpiryDays) MarshalJSON() ([]byte, error) {
 type CreatePatRequest struct {
 	// Label to help you recognize the token later
 	Name string `json:"name"`
-	// Scopes to grant, validated against the org's configured `MCP_SCOPES`
-	// (not the full role-aware OAuth-app scope set). Defaults to every
-	// scope in `MCP_SCOPES` if omitted.
+	// Scopes to grant. Each must be one an OAuth app registered by the
+	// caller may carry (admin-only scopes for org admins only), and not a
+	// scope from the stock `MCP_SCOPES` list that the instance's
+	// `MCP_SCOPES` leaves out. Defaults to the instance's `MCP_SCOPES`,
+	// cut to those, if omitted.
 	//
 	Scopes []string `json:"scopes,omitzero"`
-	// Token lifetime. Defaults to `30` if omitted — a token minted
-	// without an explicit choice shouldn't default to the longest
-	// lifetime. `"never"` is stored as a ~100-year expiry (the
-	// underlying schema field is required and TTL-indexed, so there's
-	// no literal null option). Any other value, including `null` and the
-	// string `"30"`, is a `400` validation error.
+	// Token lifetime in days. Defaults to `30` if omitted. Any other
+	// value, including `"never"`, `null` and the string `"30"`, is a
+	// `400` validation error. Tokens created earlier keep the
+	// expiry they were issued with.
 	//
-	ExpiryDays *ExpiryDays `json:"expiryDays,omitzero"`
+	ExpiryDays *ExpiryDays `default:"30" json:"expiryDays"`
 	// What a connected app may see: an OAuth app's limit is picked by its
 	// creator and holds for every user who connects it; a personal access
 	// token's by its owner. Search, chat, agent chat and every record read by
 	// id stay inside it, and inside the connecting user's own permissions.
 	// Omit it for everything the user can see. Sent, it must name at least one id and at
-	// most 50 in all, since it is signed into every token the app gets.
+	// most 50 in all, since it is signed into every token the app gets. A
+	// personal access token's owner can change its limit later with
+	// `PATCH /personal-access-tokens/{tokenId}`; the stored limit, not the
+	// signed one, is then what the token can reach.
 	//
 	KnowledgeLimit *KnowledgeLimit `json:"knowledgeLimit,omitzero"`
 }

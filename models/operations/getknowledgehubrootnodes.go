@@ -5,11 +5,12 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // GetKnowledgeHubRootNodesSortBy - Field to sort results by. Omitted → default `updatedAt`.
+// `type` and `origin` list by name where the graph store keeps no such order.
 // Any other value is answered `400` ("Invalid sort_by: ...").
 type GetKnowledgeHubRootNodesSortBy string
 
@@ -19,6 +20,7 @@ const (
 	GetKnowledgeHubRootNodesSortByUpdatedAt GetKnowledgeHubRootNodesSortBy = "updatedAt"
 	GetKnowledgeHubRootNodesSortBySize      GetKnowledgeHubRootNodesSortBy = "size"
 	GetKnowledgeHubRootNodesSortByType      GetKnowledgeHubRootNodesSortBy = "type"
+	GetKnowledgeHubRootNodesSortByOrigin    GetKnowledgeHubRootNodesSortBy = "origin"
 )
 
 func (e GetKnowledgeHubRootNodesSortBy) ToPointer() *GetKnowledgeHubRootNodesSortBy {
@@ -39,6 +41,8 @@ func (e *GetKnowledgeHubRootNodesSortBy) UnmarshalJSON(data []byte) error {
 	case "size":
 		fallthrough
 	case "type":
+		fallthrough
+	case "origin":
 		*e = GetKnowledgeHubRootNodesSortBy(v)
 		return nil
 	default:
@@ -98,6 +102,7 @@ type GetKnowledgeHubRootNodesRequest struct {
 	//
 	Limit *int64 `default:"50" queryParam:"style=form,explode=true,name=limit"`
 	// Field to sort results by. Omitted → default `updatedAt`.
+	// `type` and `origin` list by name where the graph store keeps no such order.
 	// Any other value is answered `400` ("Invalid sort_by: ...").
 	//
 	SortBy *GetKnowledgeHubRootNodesSortBy `default:"updatedAt" queryParam:"style=form,explode=true,name=sortBy"`
@@ -109,6 +114,8 @@ type GetKnowledgeHubRootNodesRequest struct {
 	// (inclusive) after surrounding whitespace is removed, otherwise `400`.
 	// When provided, the endpoint searches across the entire
 	// node tree regardless of the current browse level.
+	// A query that ends in a file ending also finds the file of that whole name (`report.pdf`).
+	// Length counts UTF-16 units, so one emoji is two characters.
 	// A repeated `q` is joined with commas into one query, and a `q` sent as an object
 	// (`q[a]=b`) is refused with `400` ("Search query must be text").
 	//
@@ -126,7 +133,8 @@ type GetKnowledgeHubRootNodesRequest struct {
 	// `MESSAGE`, `MAIL`, `GROUP_MAIL`, `TICKET`, `COMMENT`,
 	// `INLINE_COMMENT`, `CONFLUENCE_PAGE`, `CONFLUENCE_BLOGPOST`,
 	// `SHAREPOINT_PAGE`, `SHAREPOINT_LIST`, `SHAREPOINT_LIST_ITEM`,
-	// `SHAREPOINT_DOCUMENT_LIBRARY`, `LINK`, `PROJECT`, `PULL_REQUEST`,
+	// `SHAREPOINT_DOCUMENT_LIBRARY`, `LINK`, `PROJECT`, `RELEASE`, `ITERATION`,
+	// `PULL_REQUEST`,
 	// `MEETING`, `PRODUCT`, `DEAL`, `CASE`, `TASK`, `ARTIFACT`,
 	// `CODE_FILE`, `SQL_TABLE`, `SQL_VIEW`, `OTHERS`
 	//
@@ -142,6 +150,22 @@ type GetKnowledgeHubRootNodesRequest struct {
 	// non-existent IDs simply yield zero results.
 	//
 	ConnectorIds *string `queryParam:"style=form,explode=true,name=connectorIds"`
+	// Comma-separated user or person ids, at most 20, each made of letters, digits and `.`, `_`, `:` or `-`.
+	// Lists the records with an author edge to any of them (OR). It combines with the other filters as AND,
+	// turns on the flattened search like the other content filters, and rides in the cursor. Apps, record
+	// groups and folders have no author, so none is listed. An id of another organisation, or one that does not
+	// exist, lists nothing. More ids, or an id in another format, is answered `400`. Find the people to pass
+	// with `GET /search/people` (`connectorIds` keeps it to the app or collection you list).
+	//
+	AuthorIds *string `queryParam:"style=form,explode=true,name=authorIds"`
+	// Comma-separated user or person ids, at most 20, in the same format as `authorIds`. Lists the records last
+	// modified by any of them (OR). It combines with `authorIds` and the other filters as AND, turns on the
+	// flattened search like the other content filters, and rides in the cursor. Apps, record groups and folders
+	// have no last editor, so none is listed. An id of another organisation, or one that does not exist, lists
+	// nothing. More ids, or an id in another format, is answered `400`. Find the people to pass with
+	// `GET /search/people?role=editor`.
+	//
+	ModifierIds *string `queryParam:"style=form,explode=true,name=modifierIds"`
 	// Comma-separated list of indexing statuses to include. An unknown value
 	// is answered `400` ("Invalid indexing_status value(s): ..."). Maximum 100 items.
 	//
@@ -154,8 +178,8 @@ type GetKnowledgeHubRootNodesRequest struct {
 	// Both bounds are optional (you may send just `gte:...` or just
 	// `lte:...`). Timestamps must be in the range 0 to 9999999999999 and
 	// `gte` must be less than or equal to `lte` when both are present;
-	// a bound that is not a whole number, is out of range, or an inverted
-	// range is answered `400`. A value with no `gte:`/`lte:` part is ignored.
+	// a bound that is not a whole number, is out of range, an inverted
+	// range, or a part without `gte:` or `lte:` is answered `400`.
 	//
 	CreatedAt *string `queryParam:"style=form,explode=true,name=createdAt"`
 	// Updated-date range filter. Same format and constraints as `createdAt`.
@@ -164,7 +188,8 @@ type GetKnowledgeHubRootNodesRequest struct {
 	// File-size range filter in bytes. Format: `gte:<bytes>,lte:<bytes>`.
 	// Both bounds are optional. Values must be non-negative and at most
 	// 1099511627776 (1 TB). `gte` must be less than or equal to `lte`
-	// when both are present.
+	// when both are present. Anything else, also a part without `gte:`
+	// or `lte:`, is answered `400`.
 	//
 	Size *string `queryParam:"style=form,explode=true,name=size"`
 	// Force flattened/recursive search (`true`) or direct top-level
@@ -179,7 +204,7 @@ type GetKnowledgeHubRootNodesRequest struct {
 	// An unknown value is answered `400` ("Invalid include value(s): ...").
 	// Maximum 100 items.
 	//
-	// Valid values: `breadcrumbs`, `counts`, `availableFilters`, `permissions`
+	// Valid values: `breadcrumbs`, `counts`, `availableFilters`, `permissions`, `exactTotal`
 	//
 	Include *string `queryParam:"style=form,explode=true,name=include"`
 }
@@ -270,6 +295,20 @@ func (g *GetKnowledgeHubRootNodesRequest) GetConnectorIds() *string {
 		return nil
 	}
 	return g.ConnectorIds
+}
+
+func (g *GetKnowledgeHubRootNodesRequest) GetAuthorIds() *string {
+	if g == nil {
+		return nil
+	}
+	return g.AuthorIds
+}
+
+func (g *GetKnowledgeHubRootNodesRequest) GetModifierIds() *string {
+	if g == nil {
+		return nil
+	}
+	return g.ModifierIds
 }
 
 func (g *GetKnowledgeHubRootNodesRequest) GetIndexingStatus() *string {
@@ -500,6 +539,7 @@ func (e *ParentType) UnmarshalJSON(data []byte) error {
 }
 
 // GetKnowledgeHubChildNodesSortBy - Field to sort results by. Omitted → default `updatedAt`.
+// `type` and `origin` list by name where the graph store keeps no such order.
 // Any other value is answered `400` ("Invalid sort_by: ...").
 type GetKnowledgeHubChildNodesSortBy string
 
@@ -509,6 +549,7 @@ const (
 	GetKnowledgeHubChildNodesSortByUpdatedAt GetKnowledgeHubChildNodesSortBy = "updatedAt"
 	GetKnowledgeHubChildNodesSortBySize      GetKnowledgeHubChildNodesSortBy = "size"
 	GetKnowledgeHubChildNodesSortByType      GetKnowledgeHubChildNodesSortBy = "type"
+	GetKnowledgeHubChildNodesSortByOrigin    GetKnowledgeHubChildNodesSortBy = "origin"
 )
 
 func (e GetKnowledgeHubChildNodesSortBy) ToPointer() *GetKnowledgeHubChildNodesSortBy {
@@ -529,6 +570,8 @@ func (e *GetKnowledgeHubChildNodesSortBy) UnmarshalJSON(data []byte) error {
 	case "size":
 		fallthrough
 	case "type":
+		fallthrough
+	case "origin":
 		*e = GetKnowledgeHubChildNodesSortBy(v)
 		return nil
 	default:
@@ -599,6 +642,7 @@ type GetKnowledgeHubChildNodesRequest struct {
 	//
 	Limit *int64 `default:"50" queryParam:"style=form,explode=true,name=limit"`
 	// Field to sort results by. Omitted → default `updatedAt`.
+	// `type` and `origin` list by name where the graph store keeps no such order.
 	// Any other value is answered `400` ("Invalid sort_by: ...").
 	//
 	SortBy *GetKnowledgeHubChildNodesSortBy `default:"updatedAt" queryParam:"style=form,explode=true,name=sortBy"`
@@ -610,6 +654,8 @@ type GetKnowledgeHubChildNodesRequest struct {
 	// (inclusive) after surrounding whitespace is removed, otherwise `400`.
 	// When provided, the endpoint searches across all
 	// descendants of the parent node.
+	// A query that ends in a file ending also finds the file of that whole name (`report.pdf`).
+	// Length counts UTF-16 units, so one emoji is two characters.
 	// A repeated `q` is joined with commas into one query, and a `q` sent as an object
 	// (`q[a]=b`) is refused with `400` ("Search query must be text").
 	//
@@ -627,7 +673,8 @@ type GetKnowledgeHubChildNodesRequest struct {
 	// `MESSAGE`, `MAIL`, `GROUP_MAIL`, `TICKET`, `COMMENT`,
 	// `INLINE_COMMENT`, `CONFLUENCE_PAGE`, `CONFLUENCE_BLOGPOST`,
 	// `SHAREPOINT_PAGE`, `SHAREPOINT_LIST`, `SHAREPOINT_LIST_ITEM`,
-	// `SHAREPOINT_DOCUMENT_LIBRARY`, `LINK`, `PROJECT`, `PULL_REQUEST`,
+	// `SHAREPOINT_DOCUMENT_LIBRARY`, `LINK`, `PROJECT`, `RELEASE`, `ITERATION`,
+	// `PULL_REQUEST`,
 	// `MEETING`, `PRODUCT`, `DEAL`, `CASE`, `TASK`, `ARTIFACT`,
 	// `CODE_FILE`, `SQL_TABLE`, `SQL_VIEW`, `OTHERS`
 	//
@@ -643,6 +690,22 @@ type GetKnowledgeHubChildNodesRequest struct {
 	// non-existent IDs simply yield zero results.
 	//
 	ConnectorIds *string `queryParam:"style=form,explode=true,name=connectorIds"`
+	// Comma-separated user or person ids, at most 20, each made of letters, digits and `.`, `_`, `:` or `-`.
+	// Lists the records with an author edge to any of them (OR). It combines with the other filters as AND,
+	// turns on the flattened search like the other content filters, and rides in the cursor. Apps, record
+	// groups and folders have no author, so none is listed. An id of another organisation, or one that does not
+	// exist, lists nothing. More ids, or an id in another format, is answered `400`. Find the people to pass
+	// with `GET /search/people` (`connectorIds` keeps it to the app or collection you list).
+	//
+	AuthorIds *string `queryParam:"style=form,explode=true,name=authorIds"`
+	// Comma-separated user or person ids, at most 20, in the same format as `authorIds`. Lists the records last
+	// modified by any of them (OR). It combines with `authorIds` and the other filters as AND, turns on the
+	// flattened search like the other content filters, and rides in the cursor. Apps, record groups and folders
+	// have no last editor, so none is listed. An id of another organisation, or one that does not exist, lists
+	// nothing. More ids, or an id in another format, is answered `400`. Find the people to pass with
+	// `GET /search/people?role=editor`.
+	//
+	ModifierIds *string `queryParam:"style=form,explode=true,name=modifierIds"`
 	// Comma-separated list of indexing statuses to include. An unknown value
 	// is answered `400` ("Invalid indexing_status value(s): ..."). Maximum 100 items.
 	//
@@ -655,6 +718,7 @@ type GetKnowledgeHubChildNodesRequest struct {
 	// Both bounds are optional (you may send just `gte:...` or just
 	// `lte:...`). Timestamps must be in the range 0 to 9999999999999 and
 	// `gte` must be less than or equal to `lte` when both are present.
+	// Anything else, also a part without `gte:` or `lte:`, is answered `400`.
 	//
 	CreatedAt *string `queryParam:"style=form,explode=true,name=createdAt"`
 	// Updated-date range filter. Same format and constraints as `createdAt`.
@@ -663,7 +727,8 @@ type GetKnowledgeHubChildNodesRequest struct {
 	// File-size range filter in bytes. Format: `gte:<bytes>,lte:<bytes>`.
 	// Both bounds are optional. Values must be non-negative and at most
 	// 1099511627776 (1 TB). `gte` must be less than or equal to `lte`
-	// when both are present.
+	// when both are present. Anything else, also a part without `gte:`
+	// or `lte:`, is answered `400`.
 	//
 	Size *string `queryParam:"style=form,explode=true,name=size"`
 	// Force flattened/recursive search (`true`) or direct top-level
@@ -678,7 +743,7 @@ type GetKnowledgeHubChildNodesRequest struct {
 	// An unknown value is answered `400` ("Invalid include value(s): ...").
 	// Maximum 100 items.
 	//
-	// Valid values: `breadcrumbs`, `counts`, `availableFilters`, `permissions`
+	// Valid values: `breadcrumbs`, `counts`, `availableFilters`, `permissions`, `exactTotal`
 	//
 	Include *string `queryParam:"style=form,explode=true,name=include"`
 }
@@ -783,6 +848,20 @@ func (g *GetKnowledgeHubChildNodesRequest) GetConnectorIds() *string {
 		return nil
 	}
 	return g.ConnectorIds
+}
+
+func (g *GetKnowledgeHubChildNodesRequest) GetAuthorIds() *string {
+	if g == nil {
+		return nil
+	}
+	return g.AuthorIds
+}
+
+func (g *GetKnowledgeHubChildNodesRequest) GetModifierIds() *string {
+	if g == nil {
+		return nil
+	}
+	return g.ModifierIds
 }
 
 func (g *GetKnowledgeHubChildNodesRequest) GetIndexingStatus() *string {

@@ -49,6 +49,9 @@ Use the `include` parameter to request additional sections:
 - `counts` — adds a `counts` summary broken down by node type
 - `breadcrumbs` — adds the breadcrumb trail (empty at root level)
 - `permissions` — adds the caller's permission flags
+- `exactTotal` — counts every item, where `pagination.exactTotalAvailable`
+  says that is possible, instead of answering a quick count. If that takes too
+  long or a source is syncing, `pagination.totalCapped` is still `true`
 
 **A connected app with a limit**
 
@@ -81,9 +84,9 @@ enforcement. Only nodes the caller can access are listed.
 
 **Request checking**
 
-This route has no request validator of its own; the query is passed on and
-checked by the connector service. Query parameters not listed here are
-ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
+The query is passed on and checked by the connector service. `kbIds` is
+refused with `400`: send collection ids in `connectorIds`. Other query
+parameters not listed here are ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
 (or `page` below 1 or `limit` outside 1-200, or either sent more than once) is answered
 `422`; a refused filter value is answered `400`.
 
@@ -99,9 +102,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -120,6 +123,8 @@ func main() {
         RecordTypes: pipeshub.Pointer("FILE,CONFLUENCE_PAGE"),
         Origins: pipeshub.Pointer("CONNECTOR"),
         ConnectorIds: pipeshub.Pointer("f3a4b5b6-5b6c-4e85-9097-3202cfe696fc"),
+        AuthorIds: pipeshub.Pointer("0b9a4f1e-2c3d-4e5f-8a9b-0c1d2e3f4a5b"),
+        ModifierIds: pipeshub.Pointer("0b9a4f1e-2c3d-4e5f-8a9b-0c1d2e3f4a5b"),
         IndexingStatus: pipeshub.Pointer("COMPLETED,FAILED"),
         CreatedAt: pipeshub.Pointer("gte:1700000000000,lte:1710000000000"),
         UpdatedAt: pipeshub.Pointer("gte:1700000000000,lte:1710000000000"),
@@ -149,13 +154,13 @@ func main() {
 
 ### Errors
 
-| Error Type                                                 | Status Code                                                | Content Type                                               |
-| ---------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- |
-| apierrors.ErrorResponse                                    | 400, 401, 403                                              | application/json                                           |
-| apierrors.GetKnowledgeHubRootNodesUnprocessableEntityError | 422                                                        | application/json                                           |
-| apierrors.ErrorResponse                                    | 500                                                        | application/json                                           |
-| apierrors.ServiceUnavailableError                          | 503                                                        | application/json                                           |
-| apierrors.APIError                                         | 4XX, 5XX                                                   | \*/\*                                                      |
+| Error Type                         | Status Code                        | Content Type                       |
+| ---------------------------------- | ---------------------------------- | ---------------------------------- |
+| apierrors.ErrorResponse            | 400, 401, 403                      | application/json                   |
+| apierrors.UnprocessableEntityError | 422                                | application/json                   |
+| apierrors.ErrorResponse            | 500                                | application/json                   |
+| apierrors.ServiceUnavailableError  | 503                                | application/json                   |
+| apierrors.APIError                 | 4XX, 5XX                           | \*/\*                              |
 
 ## ~~GetKnowledgeHubChildNodes~~
 
@@ -202,9 +207,9 @@ whether the node exists.
 
 **Request checking**
 
-This route has no request validator of its own; the path values and the query
-are checked by the connector service. Query parameters not listed here are
-ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
+The path values and the query are checked by the connector service. `kbIds`
+is refused with `400`: send collection ids in `connectorIds`. Other query
+parameters not listed here are ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
 (or `page` below 1 or `limit` outside 1-200) is answered `422`; other refusals,
 `page` above 50 and an unusable `cursor` included, are `400`.
 
@@ -220,9 +225,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -243,6 +248,8 @@ func main() {
         RecordTypes: pipeshub.Pointer("FILE,CONFLUENCE_PAGE"),
         Origins: pipeshub.Pointer("CONNECTOR"),
         ConnectorIds: pipeshub.Pointer("f3a4b5b6-5b6c-4e85-9097-3202cfe696fc"),
+        AuthorIds: pipeshub.Pointer("0b9a4f1e-2c3d-4e5f-8a9b-0c1d2e3f4a5b"),
+        ModifierIds: pipeshub.Pointer("0b9a4f1e-2c3d-4e5f-8a9b-0c1d2e3f4a5b"),
         IndexingStatus: pipeshub.Pointer("COMPLETED,FAILED"),
         CreatedAt: pipeshub.Pointer("gte:1700000000000,lte:1710000000000"),
         UpdatedAt: pipeshub.Pointer("gte:1700000000000,lte:1710000000000"),
@@ -272,10 +279,10 @@ func main() {
 
 ### Errors
 
-| Error Type                                                 | Status Code                                                | Content Type                                               |
-| ---------------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------- |
-| apierrors.ErrorResponse                                    | 400, 401, 403, 404                                         | application/json                                           |
-| apierrors.GetKnowledgeHubRootNodesUnprocessableEntityError | 422                                                        | application/json                                           |
-| apierrors.ErrorResponse                                    | 500                                                        | application/json                                           |
-| apierrors.ServiceUnavailableError                          | 503                                                        | application/json                                           |
-| apierrors.APIError                                         | 4XX, 5XX                                                   | \*/\*                                                      |
+| Error Type                         | Status Code                        | Content Type                       |
+| ---------------------------------- | ---------------------------------- | ---------------------------------- |
+| apierrors.ErrorResponse            | 400, 401, 403, 404                 | application/json                   |
+| apierrors.UnprocessableEntityError | 422                                | application/json                   |
+| apierrors.ErrorResponse            | 500                                | application/json                   |
+| apierrors.ServiceUnavailableError  | 503                                | application/json                   |
+| apierrors.APIError                 | 4XX, 5XX                           | \*/\*                              |

@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type RetrieveChunkRecord struct {
@@ -50,9 +50,12 @@ func (r *RetrieveChunkRecord) GetUpdatedAt() *string {
 }
 
 type RetrieveChunkCitation struct {
-	// Deep link to the passage (a `#:~:text=` fragment where the source supports one).
+	// Deep link to the passage (a `#:~:text=` fragment where the source supports one),
+	// as a full URL. An uploaded file, or a record whose source link is not shown,
+	// links to its page in the web app (`<web app URL>/record/<recordId>`).
+	//
 	URL *string `json:"url"`
-	// Link to the record itself.
+	// Link to the record itself, as a full URL; as `url` for uploaded files.
 	RecordURL  *string `json:"recordUrl"`
 	PageNum    []int64 `json:"pageNum"`
 	BlockIndex *int64  `json:"blockIndex"`
@@ -87,9 +90,33 @@ func (r *RetrieveChunkCitation) GetBlockIndex() *int64 {
 }
 
 type RetrieveChunk struct {
-	// Stable for the same indexed block, for deduplication and caching.
-	ID       string                                     `json:"id"`
-	Text     string                                     `json:"text"`
+	// `<virtual record id>:<block index>`, stable for the same indexed block, for
+	// deduplication and caching. A record's summary, which is not one block of the
+	// record, ends in `:summary`.
+	//
+	ID string `json:"id"`
+	// The passage. A passage that is only a heading (`# Onboarding`) is put at the
+	// start of the passage after it when both are in the result, instead of taking a
+	// chunk of its own; the chunk then has that passage's `id` and citation.
+	//
+	Text string `json:"text"`
+	// Reciprocal-rank fusion of the semantic and keyword matches. Higher is better.
+	// Scores order the chunks of one response and are not comparable across queries.
+	// Among equal scores the passage that matched comes first, then its neighbours, nearest
+	// first; any tie left keeps the search's own order, which equal scores in the index do
+	// not change (ties there are broken by passage id). With `rewriteQuery` `false` (the
+	// default), a query repeated while its embedding is cached
+	// (`QUERY_EMBEDDING_CACHE_SECONDS`, 10 minutes by default; at most
+	// `QUERY_EMBEDDING_CACHE_ENTRIES`, 2048, queries per server process) gives the same
+	// chunks and scores on an unchanged index. With `rewriteQuery` `true`, the rewrite and
+	// expansion run again on every request: the model's output can vary, and a step that
+	// fails or times out is left out, so the chunks and scores can differ. When the embedding is computed again (the
+	// cache is off, the entry expired or was evicted, or another process answers), or
+	// after a re-index, they can differ slightly. They can also differ when passages
+	// tied at the cut-off of a search leg run past the 4,096 that leg reads at most
+	// (rare: mostly keyword matches on the same words): which of the tied passages are
+	// read is then the search index's choice.
+	//
 	Score    optionalnullable.OptionalNullable[float64] `json:"score,omitzero"`
 	Record   RetrieveChunkRecord                        `json:"record"`
 	Citation RetrieveChunkCitation                      `json:"citation"`

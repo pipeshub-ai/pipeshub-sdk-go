@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type ListOAuthConfigsByTypeRequest struct {
@@ -16,8 +16,9 @@ type ListOAuthConfigsByTypeRequest struct {
 	// Space-separated terms; every term must appear in the name, connector type, group, description or categories
 	Search *string `queryParam:"style=form,explode=true,name=search"`
 	// Set to `true` to receive stored secrets instead of placeholders. Honoured only for an
-	// admin's own configuration where the deployment allows it (see `GET
-	// /configurationManager/secretReveal`); ignored for OAuth-app tokens and any other value.
+	// admin's own configuration or, on a personal instance, for its owner, where the
+	// deployment allows it (see `GET /configurationManager/secretReveal`); ignored for
+	// personal access tokens, OAuth-app tokens and any other value.
 	//
 	Reveal *components.RevealStoredSecrets `queryParam:"style=form,explode=true,name=reveal"`
 }

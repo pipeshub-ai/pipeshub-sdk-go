@@ -1,0 +1,9 @@
+# GetUploadReadinessResponse
+
+
+## Fields
+
+| Field                                                                                                 | Type                                                                                                  | Required                                                                                              | Description                                                                                           |
+| ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `HTTPMeta`                                                                                            | [components.HTTPMetadata](../../models/components/httpmetadata.md)                                    | :heavy_check_mark:                                                                                    | N/A                                                                                                   |
+| `UploadReadinessResponseSchema`                                                                       | [*components.UploadReadinessResponseSchema](../../models/components/uploadreadinessresponseschema.md) | :heavy_minus_sign:                                                                                    | The upload would be accepted                                                                          |

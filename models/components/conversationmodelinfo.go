@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 // ConversationModelInfoReasoningEffort - Reasoning effort requested for the turn, when one was set.
@@ -46,6 +46,8 @@ type ConversationModelInfo struct {
 	ChatMode *string `json:"chatMode,omitzero"`
 	// Reasoning effort requested for the turn, when one was set.
 	ReasoningEffort *ConversationModelInfoReasoningEffort `json:"reasoningEffort,omitzero"`
+	// On an answer, a short note the AI service added about the model that answered.
+	ModelNote *string `json:"modelNote,omitzero"`
 }
 
 func (c ConversationModelInfo) MarshalJSON() ([]byte, error) {
@@ -99,4 +101,11 @@ func (c *ConversationModelInfo) GetReasoningEffort() *ConversationModelInfoReaso
 		return nil
 	}
 	return c.ReasoningEffort
+}
+
+func (c *ConversationModelInfo) GetModelNote() *string {
+	if c == nil {
+		return nil
+	}
+	return c.ModelNote
 }

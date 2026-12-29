@@ -24,9 +24,33 @@ func (e *AgentConversationDetailAccessAccessLevel) IsExact() bool {
 	return false
 }
 
+type AgentConversationDetailAccessRole string
+
+const (
+	AgentConversationDetailAccessRoleOwner        AgentConversationDetailAccessRole = "owner"
+	AgentConversationDetailAccessRoleCollaborator AgentConversationDetailAccessRole = "collaborator"
+	AgentConversationDetailAccessRoleViewer       AgentConversationDetailAccessRole = "viewer"
+)
+
+func (e AgentConversationDetailAccessRole) ToPointer() *AgentConversationDetailAccessRole {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *AgentConversationDetailAccessRole) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "owner", "collaborator", "viewer":
+			return true
+		}
+	}
+	return false
+}
+
 type AgentConversationDetailAccess struct {
 	IsOwner     *bool                                     `json:"isOwner,omitzero"`
 	AccessLevel *AgentConversationDetailAccessAccessLevel `json:"accessLevel,omitzero"`
+	Role        *AgentConversationDetailAccessRole        `json:"role,omitzero"`
 }
 
 func (a *AgentConversationDetailAccess) GetIsOwner() *bool {
@@ -41,4 +65,11 @@ func (a *AgentConversationDetailAccess) GetAccessLevel() *AgentConversationDetai
 		return nil
 	}
 	return a.AccessLevel
+}
+
+func (a *AgentConversationDetailAccess) GetRole() *AgentConversationDetailAccessRole {
+	if a == nil {
+		return nil
+	}
+	return a.Role
 }

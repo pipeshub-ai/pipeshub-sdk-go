@@ -18,7 +18,7 @@ type ChatAttachmentUploadRef struct {
 	Extension string `json:"extension"`
 	// Synthetic record id used by the graph layer.
 	VirtualRecordID string `json:"virtualRecordId"`
-	// Backend-reported parsing mode used for the attachment (e.g. `pdfplumber`, `docling`, `csv_lightweight`).
+	// Backend-reported parsing mode used for the attachment (e.g. `pdfplumber`, `docling`, `csv_lightweight`, `presentation` for a .pptx or .ppt).
 	ParseMode *string `json:"parseMode,omitzero"`
 	// Deprecated alias for `parseMode`, kept for backward compatibility. Use `parseMode` instead.
 	//

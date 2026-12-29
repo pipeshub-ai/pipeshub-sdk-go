@@ -4,9 +4,9 @@ package components
 
 // WebSearchSettings - Normalized web search global settings returned by getWebSearchProviders
 type WebSearchSettings struct {
-	// Whether to include images in search results
+	// Whether images on the web pages an assistant reads are sent to the model with the page (only to models that accept images)
 	IncludeImages bool `json:"includeImages"`
-	// Maximum number of images to return when includeImages is true
+	// Most images sent from each page read when includeImages is true; at most 50 are read from a page, so a larger value acts as 50
 	MaxImages *int64 `json:"maxImages,omitzero"`
 }
 

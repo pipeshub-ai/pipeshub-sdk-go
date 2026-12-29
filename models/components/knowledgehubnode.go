@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // NodeType - Type of the node (app, recordGroup, folder, or record).
@@ -142,6 +142,66 @@ func (k *KnowledgeHubNodePermission) GetCanDelete() bool {
 	return k.CanDelete
 }
 
+// KnowledgeHubNodeAuthor - Who wrote the record. Record rows only; `null` or absent for apps, groups and folders, and when no author is known.
+type KnowledgeHubNodeAuthor struct {
+	// User or person node id.
+	ID   string                                    `json:"id"`
+	Name optionalnullable.OptionalNullable[string] `json:"name,omitzero"`
+	// True when the person is you.
+	IsCurrentUser bool `json:"isCurrentUser"`
+}
+
+func (k *KnowledgeHubNodeAuthor) GetID() string {
+	if k == nil {
+		return ""
+	}
+	return k.ID
+}
+
+func (k *KnowledgeHubNodeAuthor) GetName() optionalnullable.OptionalNullable[string] {
+	if k == nil {
+		return nil
+	}
+	return k.Name
+}
+
+func (k *KnowledgeHubNodeAuthor) GetIsCurrentUser() bool {
+	if k == nil {
+		return false
+	}
+	return k.IsCurrentUser
+}
+
+// KnowledgeHubNodeLastModifiedBy - Who last changed the record. Record rows only; `null` or absent otherwise.
+type KnowledgeHubNodeLastModifiedBy struct {
+	// User or person node id.
+	ID   string                                    `json:"id"`
+	Name optionalnullable.OptionalNullable[string] `json:"name,omitzero"`
+	// True when the person is you.
+	IsCurrentUser bool `json:"isCurrentUser"`
+}
+
+func (k *KnowledgeHubNodeLastModifiedBy) GetID() string {
+	if k == nil {
+		return ""
+	}
+	return k.ID
+}
+
+func (k *KnowledgeHubNodeLastModifiedBy) GetName() optionalnullable.OptionalNullable[string] {
+	if k == nil {
+		return nil
+	}
+	return k.Name
+}
+
+func (k *KnowledgeHubNodeLastModifiedBy) GetIsCurrentUser() bool {
+	if k == nil {
+		return false
+	}
+	return k.IsCurrentUser
+}
+
 // KnowledgeHubNode - One element of `items`. The live API keeps keys stable and sets
 // inapplicable values to JSON `null` (not omitted).
 type KnowledgeHubNode struct {
@@ -176,6 +236,12 @@ type KnowledgeHubNode struct {
 	IndexingStatus *string `json:"indexingStatus"`
 	// Failure or status reason when set; otherwise `null`.
 	Reason *string `json:"reason"`
+	// User id of the person who added a collection item; `null` when the item records none (connector items, apps).
+	UploadedBy *string `json:"uploadedBy"`
+	// Vector points written so far (one per chunk or image). Set only while `indexingStatus` is `IN_PROGRESS` and the record is embedding; `null` for every other status. Never greater than `embedTotal`.
+	EmbedDone *int64 `json:"embedDone"`
+	// Distinct vector points the record needs (one per chunk or image). Set only while `indexingStatus` is `IN_PROGRESS` and the record is embedding; `null` for every other status. `embedDone` and `embedTotal` are both set or both `null`.
+	EmbedTotal *int64 `json:"embedTotal"`
 	// True for internal/system nodes that do not originate from a source.
 	IsInternal bool `json:"isInternal"`
 	// True for placeholder/stub nodes standing in for an out-of-scope ancestor (rendered read-only, no content actions; excluded from search and indexing).
@@ -198,6 +264,10 @@ type KnowledgeHubNode struct {
 	// applicable; otherwise `null`.
 	//
 	SharingStatus *string `json:"sharingStatus"`
+	// Who wrote the record. Record rows only; `null` or absent for apps, groups and folders, and when no author is known.
+	Author optionalnullable.OptionalNullable[KnowledgeHubNodeAuthor] `json:"author,omitzero"`
+	// Who last changed the record. Record rows only; `null` or absent otherwise.
+	LastModifiedBy optionalnullable.OptionalNullable[KnowledgeHubNodeLastModifiedBy] `json:"lastModifiedBy,omitzero"`
 }
 
 func (k KnowledgeHubNode) MarshalJSON() ([]byte, error) {
@@ -295,6 +365,27 @@ func (k *KnowledgeHubNode) GetReason() *string {
 	return k.Reason
 }
 
+func (k *KnowledgeHubNode) GetUploadedBy() *string {
+	if k == nil {
+		return nil
+	}
+	return k.UploadedBy
+}
+
+func (k *KnowledgeHubNode) GetEmbedDone() *int64 {
+	if k == nil {
+		return nil
+	}
+	return k.EmbedDone
+}
+
+func (k *KnowledgeHubNode) GetEmbedTotal() *int64 {
+	if k == nil {
+		return nil
+	}
+	return k.EmbedTotal
+}
+
 func (k *KnowledgeHubNode) GetIsInternal() bool {
 	if k == nil {
 		return false
@@ -377,4 +468,18 @@ func (k *KnowledgeHubNode) GetSharingStatus() *string {
 		return nil
 	}
 	return k.SharingStatus
+}
+
+func (k *KnowledgeHubNode) GetAuthor() optionalnullable.OptionalNullable[KnowledgeHubNodeAuthor] {
+	if k == nil {
+		return nil
+	}
+	return k.Author
+}
+
+func (k *KnowledgeHubNode) GetLastModifiedBy() optionalnullable.OptionalNullable[KnowledgeHubNodeLastModifiedBy] {
+	if k == nil {
+		return nil
+	}
+	return k.LastModifiedBy
 }

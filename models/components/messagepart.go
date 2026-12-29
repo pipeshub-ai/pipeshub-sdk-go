@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type MessagePartType string
@@ -13,6 +13,8 @@ const (
 	MessagePartTypeReasoning MessagePartType = "reasoning"
 	MessagePartTypeToolCall  MessagePartType = "tool_call"
 	MessagePartTypeSubAgent  MessagePartType = "sub_agent"
+	MessagePartTypeUserInput MessagePartType = "user_input"
+	MessagePartTypeNotice    MessagePartType = "notice"
 )
 
 func (e MessagePartType) ToPointer() *MessagePartType {
@@ -23,7 +25,7 @@ func (e MessagePartType) ToPointer() *MessagePartType {
 func (e *MessagePartType) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "text", "reasoning", "tool_call", "sub_agent":
+		case "text", "reasoning", "tool_call", "sub_agent", "user_input", "notice":
 			return true
 		}
 	}
@@ -54,6 +56,67 @@ func (e *MessagePartStatus) IsExact() bool {
 	return false
 }
 
+// MessagePartModel - On a `sub_agent` part (MA1): the model the sub-agent calls, its role's or the one it
+// inherited from its parent. Absent when the run's journal names none.
+type MessagePartModel struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+func (m MessagePartModel) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(m, "", false)
+}
+
+func (m *MessagePartModel) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &m, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *MessagePartModel) GetProvider() string {
+	if m == nil {
+		return ""
+	}
+	return m.Provider
+}
+
+func (m *MessagePartModel) GetModel() string {
+	if m == nil {
+		return ""
+	}
+	return m.Model
+}
+
+// MessagePartTruncatedBy - On the final `text` part (BUDGETEND): the run's work was cut short, and the answer is what it
+// had gathered. The chat shows a notice. The values are those of `truncatedBy` on `Message`.
+type MessagePartTruncatedBy string
+
+const (
+	MessagePartTruncatedByBudget        MessagePartTruncatedBy = "budget"
+	MessagePartTruncatedByTurns         MessagePartTruncatedBy = "turns"
+	MessagePartTruncatedByTime          MessagePartTruncatedBy = "time"
+	MessagePartTruncatedByStall         MessagePartTruncatedBy = "stall"
+	MessagePartTruncatedByProvider      MessagePartTruncatedBy = "provider"
+	MessagePartTruncatedByEngineError   MessagePartTruncatedBy = "engine_error"
+	MessagePartTruncatedBySecretBlocked MessagePartTruncatedBy = "secret_blocked"
+)
+
+func (e MessagePartTruncatedBy) ToPointer() *MessagePartTruncatedBy {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *MessagePartTruncatedBy) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "budget", "turns", "time", "stall", "provider", "engine_error", "secret_blocked":
+			return true
+		}
+	}
+	return false
+}
+
 // MessagePart - One entry in the ordered agent-activity transcript for a message turn.
 // Every field beyond `type` is optional and depends on the part kind, and
 // `sub_agent` nests this same shape recursively under `parts`.
@@ -61,16 +124,32 @@ func (e *MessagePartStatus) IsExact() bool {
 // Tool results here are always a bounded preview, never the full payload —
 // `artifactId` points at the complete result.
 type MessagePart struct {
-	Type        *MessagePartType `json:"type,omitzero"`
-	Content     *string          `json:"content,omitzero"`
-	ToolCallID  *string          `json:"toolCallId,omitzero"`
-	ToolName    *string          `json:"toolName,omitzero"`
-	DisplayName *string          `json:"displayName,omitzero"`
-	Args        *string          `json:"args,omitzero"`
+	Type    *MessagePartType `json:"type,omitzero"`
+	Content *string          `json:"content,omitzero"`
+	// On a `notice` part: what the run tells the person beside its steps. `mcp_unavailable`
+	// says that the answer was written without the MCP server named in `item`.
+	//
+	Code *string `json:"code,omitzero"`
+	// On a `notice` part: the name of what the notice is about
+	Item *string `json:"item,omitzero"`
+	// On an `mcp_unavailable` notice: `sign_in` (the server refused the person's sign-in),
+	// `unreachable`, `not_approved`, `no_tools` or `flagged`.
+	//
+	Reason *string `json:"reason,omitzero"`
+	// On an `mcp_unavailable` notice: the MCP server instance to sign in to, or to approve
+	Instance    *string `json:"instance,omitzero"`
+	ToolCallID  *string `json:"toolCallId,omitzero"`
+	ToolName    *string `json:"toolName,omitzero"`
+	DisplayName *string `json:"displayName,omitzero"`
+	Args        *string `json:"args,omitzero"`
 	// Human-readable summary of `args`, computed server-side.
-	ArgsSummary   *string            `json:"argsSummary,omitzero"`
-	Status        *MessagePartStatus `json:"status,omitzero"`
-	ResultPreview *string            `json:"resultPreview,omitzero"`
+	ArgsSummary *string            `json:"argsSummary,omitzero"`
+	Status      *MessagePartStatus `json:"status,omitzero"`
+	// Why a blocked call was refused: its `tool.denied` rule (`policy`, `interaction_denied`, or
+	// `flow_external_write` when the run had read private data and the tool would send it outside).
+	//
+	BlockedBy     *string `json:"blockedBy,omitzero"`
+	ResultPreview *string `json:"resultPreview,omitzero"`
 	// Human-readable summary of the tool result, computed server-side from
 	// the full untruncated output.
 	//
@@ -79,13 +158,48 @@ type MessagePart struct {
 	ArtifactID *string `json:"artifactId,omitzero"`
 	RunID      *string `json:"runId,omitzero"`
 	RoleName   *string `json:"roleName,omitzero"`
-	// Set on the single root-level `text` part carrying the answer. Every
+	// On a `sub_agent` part (MA1): the model the sub-agent calls, its role's or the one it
+	// inherited from its parent. Absent when the run's journal names none.
+	//
+	Model *MessagePartModel `json:"model,omitzero"`
+	// Set on the single root-level `text` part carrying the answer. A root
+	// `text` part followed by a `user_input` part the run took
+	// (`consumed` is not `false`), with nothing between them but
+	// `reasoning`, `plan`, `notice` or `context_compacted` parts, can
+	// be its answer to the message before. A failed or stopped run marks such an answer `keptAnswer`,
+	// except where the run still ended with an answer that has the citations (see `keptAnswer`). Every
 	// other root `text` part is an abandoned preamble turn. Never set on
 	// child parts nested under a `sub_agent`.
 	//
 	IsFinal *bool `json:"isFinal,omitzero"`
+	// On a `text` part of a run that failed or was stopped: an answer the run gave before a message it then took.
+	// Absent when a stopped run was still finished with an answer, or a failed one has citations: those citations
+	// cover the earlier answers too, and only their place tells them apart (see `isFinal`).
+	//
+	KeptAnswer *bool `json:"keptAnswer,omitzero"`
+	// On a `user_input` part: the message's number in its run.
+	MessageSeq *int64 `json:"messageSeq,omitzero"`
+	// On a `user_input` part: `false` when the run ended before it took the message.
+	Consumed *bool `json:"consumed,omitzero"`
+	// On a `user_input` part: the files the message named, those the reader can open.
+	Attachments []ChatAttachmentRef `json:"attachments,omitzero"`
+	// On a `user_input` part of an answer someone else reads, or keeps a copy of: whether someone other than the
+	// reader added the message.
+	//
+	AskedByOther *bool `json:"askedByOther,omitzero"`
+	// This part's `content` is withheld and replaced by a short notice. The other parts are unchanged.
+	//
+	AnswerHidden *HiddenAnswer `json:"answerHidden,omitzero"`
+	// On the final `text` part (BUDGETEND): the run's work was cut short, and the answer is what it
+	// had gathered. The chat shows a notice. The values are those of `truncatedBy` on `Message`.
+	//
+	TruncatedBy *MessagePartTruncatedBy `json:"truncatedBy,omitzero"`
 	// Nested transcript of a `sub_agent` part.
 	Parts []MessagePart `json:"parts,omitzero"`
+	// How the run that wrote this answer ended. Set on an answer from a durable run; absent on
+	// older answers.
+	//
+	RunOutcome *RunOutcome `json:"runOutcome,omitzero"`
 }
 
 func (m MessagePart) MarshalJSON() ([]byte, error) {
@@ -111,6 +225,34 @@ func (m *MessagePart) GetContent() *string {
 		return nil
 	}
 	return m.Content
+}
+
+func (m *MessagePart) GetCode() *string {
+	if m == nil {
+		return nil
+	}
+	return m.Code
+}
+
+func (m *MessagePart) GetItem() *string {
+	if m == nil {
+		return nil
+	}
+	return m.Item
+}
+
+func (m *MessagePart) GetReason() *string {
+	if m == nil {
+		return nil
+	}
+	return m.Reason
+}
+
+func (m *MessagePart) GetInstance() *string {
+	if m == nil {
+		return nil
+	}
+	return m.Instance
 }
 
 func (m *MessagePart) GetToolCallID() *string {
@@ -155,6 +297,13 @@ func (m *MessagePart) GetStatus() *MessagePartStatus {
 	return m.Status
 }
 
+func (m *MessagePart) GetBlockedBy() *string {
+	if m == nil {
+		return nil
+	}
+	return m.BlockedBy
+}
+
 func (m *MessagePart) GetResultPreview() *string {
 	if m == nil {
 		return nil
@@ -190,6 +339,13 @@ func (m *MessagePart) GetRoleName() *string {
 	return m.RoleName
 }
 
+func (m *MessagePart) GetModel() *MessagePartModel {
+	if m == nil {
+		return nil
+	}
+	return m.Model
+}
+
 func (m *MessagePart) GetIsFinal() *bool {
 	if m == nil {
 		return nil
@@ -197,9 +353,65 @@ func (m *MessagePart) GetIsFinal() *bool {
 	return m.IsFinal
 }
 
+func (m *MessagePart) GetKeptAnswer() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.KeptAnswer
+}
+
+func (m *MessagePart) GetMessageSeq() *int64 {
+	if m == nil {
+		return nil
+	}
+	return m.MessageSeq
+}
+
+func (m *MessagePart) GetConsumed() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.Consumed
+}
+
+func (m *MessagePart) GetAttachments() []ChatAttachmentRef {
+	if m == nil {
+		return nil
+	}
+	return m.Attachments
+}
+
+func (m *MessagePart) GetAskedByOther() *bool {
+	if m == nil {
+		return nil
+	}
+	return m.AskedByOther
+}
+
+func (m *MessagePart) GetAnswerHidden() *HiddenAnswer {
+	if m == nil {
+		return nil
+	}
+	return m.AnswerHidden
+}
+
+func (m *MessagePart) GetTruncatedBy() *MessagePartTruncatedBy {
+	if m == nil {
+		return nil
+	}
+	return m.TruncatedBy
+}
+
 func (m *MessagePart) GetParts() []MessagePart {
 	if m == nil {
 		return nil
 	}
 	return m.Parts
+}
+
+func (m *MessagePart) GetRunOutcome() *RunOutcome {
+	if m == nil {
+		return nil
+	}
+	return m.RunOutcome
 }

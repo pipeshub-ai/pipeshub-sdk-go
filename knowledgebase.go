@@ -6,14 +6,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/hooks"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/apierrors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/retry"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/config"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/hooks"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/apierrors"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/retry"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 	"net/http"
 	"net/url"
 )
@@ -342,6 +342,7 @@ func (s *KnowledgeBase) CreateKnowledgeBase(ctx context.Context, request operati
 // **Overview:**
 //
 // Returns knowledge bases where the user has at least READER permission. Results include the user's role for each KB.
+// A connected app with a knowledge limit gets only the knowledge bases its limit names whole, and the totals count only those.
 //
 // **Filtering:**
 //
@@ -1231,6 +1232,9 @@ func (s *KnowledgeBase) UpdateKnowledgeBase(ctx context.Context, kbID string, bo
 //
 // **Request:** only the `kbId` path parameter is read; any query string or body is ignored.
 //
+// **Scope:** `kb:delete`. The default scope set of a new personal access token leaves it
+// out; ask for it when creating the token.
+//
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *KnowledgeBase) DeleteKnowledgeBase(ctx context.Context, kbID string, opts ...operations.Option) (*operations.DeleteKnowledgeBaseResponse, error) {
 	request := operations.DeleteKnowledgeBaseRequest{
@@ -1516,6 +1520,11 @@ func (s *KnowledgeBase) DeleteKnowledgeBase(ctx context.Context, kbID string, op
 //
 // A record that does not exist, one the caller has no access to and one that is in the
 // trash all answer `404` with the same message, so a record's existence is not revealed.
+//
+// **Opening content.** A request that carries the header `X-Record-Content-Open: 1` is
+// the first call of a content open. For a record from a connected source it also refuses
+// what the content route would refuse: `404` when the connector no longer exists and
+// `409` when it is disabled. Without the header the answer is unchanged.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *KnowledgeBase) GetRecordByID(ctx context.Context, recordID string, convertTo *string, version *string, opts ...operations.Option) (*operations.GetRecordByIDResponse, error) {
@@ -1804,7 +1813,9 @@ func (s *KnowledgeBase) GetRecordByID(ctx context.Context, recordID string, conv
 //
 // **Renaming:**
 //
-// Send `recordName` as a multipart field or in a JSON body. There is no length limit.
+// Send `recordName` as a multipart field or in a JSON body, at most 255 characters. When the
+// record is a folder, the name follows the rules of the folder routes: no `/` or `\`, not
+// `.` or `..`, and not the name of another folder in the same place (`409`).
 // A request with no body, an empty JSON object or an empty `recordName` changes nothing
 // and still answers `200`. In a JSON body the name is trimmed first (so a blank name is
 // read as empty and changes nothing); in a multipart form it is not, and a blank name
@@ -1813,9 +1824,19 @@ func (s *KnowledgeBase) GetRecordByID(ctx context.Context, recordID string, conv
 // **Updating file content:**
 //
 // Include a new file in a multipart request to replace the existing content. The file
-// extension must match the original: a file with another extension is answered `500`,
-// not `400`. When a file is sent, `recordName` is ignored and the record is named after
-// the file (without its extension).
+// extension must match the original: a file with another extension is answered `400`
+// with storage's sentence. The record keeps the `recordName` sent with the file; without
+// one it is named after the file (without its extension). When the name is taken or
+// storage refuses the new file, the record and its file are left as they were. A file within this route's limit but over storage's own is
+// answered `413` by storage after the handler runs, with storage's sentence.
+//
+// A file whose leading bytes do not match its own type, or the type the record is
+// served as, is answered `400` before anything is stored. Only PNG, JPEG, GIF, WebP, PDF,
+// DOC, XLS, PPT, DOCX, XLSX and PPTX are checked; other types, including macro-enabled
+// and template Office files, are not. Office files are checked by their container header
+// only (ZIP for DOCX, XLSX and PPTX; OLE for DOC, XLS and PPT), not by their format or
+// contents. When the record's own type is one of the checked types, the new file is
+// stored under that type instead of the MIME type the client sent.
 //
 // **Side effects:**
 //
@@ -2037,6 +2058,10 @@ func (s *KnowledgeBase) UpdateRecordMultipart(ctx context.Context, recordID stri
 	case httpRes.StatusCode == 404:
 		fallthrough
 	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 413:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -2062,6 +2087,8 @@ func (s *KnowledgeBase) UpdateRecordMultipart(ctx context.Context, recordID stri
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 502:
 		fallthrough
 	case httpRes.StatusCode == 503:
 		switch {
@@ -2126,7 +2153,9 @@ func (s *KnowledgeBase) UpdateRecordMultipart(ctx context.Context, recordID stri
 //
 // **Renaming:**
 //
-// Send `recordName` as a multipart field or in a JSON body. There is no length limit.
+// Send `recordName` as a multipart field or in a JSON body, at most 255 characters. When the
+// record is a folder, the name follows the rules of the folder routes: no `/` or `\`, not
+// `.` or `..`, and not the name of another folder in the same place (`409`).
 // A request with no body, an empty JSON object or an empty `recordName` changes nothing
 // and still answers `200`. In a JSON body the name is trimmed first (so a blank name is
 // read as empty and changes nothing); in a multipart form it is not, and a blank name
@@ -2135,9 +2164,19 @@ func (s *KnowledgeBase) UpdateRecordMultipart(ctx context.Context, recordID stri
 // **Updating file content:**
 //
 // Include a new file in a multipart request to replace the existing content. The file
-// extension must match the original: a file with another extension is answered `500`,
-// not `400`. When a file is sent, `recordName` is ignored and the record is named after
-// the file (without its extension).
+// extension must match the original: a file with another extension is answered `400`
+// with storage's sentence. The record keeps the `recordName` sent with the file; without
+// one it is named after the file (without its extension). When the name is taken or
+// storage refuses the new file, the record and its file are left as they were. A file within this route's limit but over storage's own is
+// answered `413` by storage after the handler runs, with storage's sentence.
+//
+// A file whose leading bytes do not match its own type, or the type the record is
+// served as, is answered `400` before anything is stored. Only PNG, JPEG, GIF, WebP, PDF,
+// DOC, XLS, PPT, DOCX, XLSX and PPTX are checked; other types, including macro-enabled
+// and template Office files, are not. Office files are checked by their container header
+// only (ZIP for DOCX, XLSX and PPTX; OLE for DOC, XLS and PPT), not by their format or
+// contents. When the record's own type is one of the checked types, the new file is
+// stored under that type instead of the MIME type the client sent.
 //
 // **Side effects:**
 //
@@ -2359,6 +2398,10 @@ func (s *KnowledgeBase) UpdateRecord(ctx context.Context, recordID string, body 
 	case httpRes.StatusCode == 404:
 		fallthrough
 	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 413:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -2384,6 +2427,8 @@ func (s *KnowledgeBase) UpdateRecord(ctx context.Context, recordID string, body 
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 502:
 		fallthrough
 	case httpRes.StatusCode == 503:
 		switch {
@@ -2448,7 +2493,9 @@ func (s *KnowledgeBase) UpdateRecord(ctx context.Context, recordID string, body 
 //
 // **Renaming:**
 //
-// Send `recordName` as a multipart field or in a JSON body. There is no length limit.
+// Send `recordName` as a multipart field or in a JSON body, at most 255 characters. When the
+// record is a folder, the name follows the rules of the folder routes: no `/` or `\`, not
+// `.` or `..`, and not the name of another folder in the same place (`409`).
 // A request with no body, an empty JSON object or an empty `recordName` changes nothing
 // and still answers `200`. In a JSON body the name is trimmed first (so a blank name is
 // read as empty and changes nothing); in a multipart form it is not, and a blank name
@@ -2457,9 +2504,19 @@ func (s *KnowledgeBase) UpdateRecord(ctx context.Context, recordID string, body 
 // **Updating file content:**
 //
 // Include a new file in a multipart request to replace the existing content. The file
-// extension must match the original: a file with another extension is answered `500`,
-// not `400`. When a file is sent, `recordName` is ignored and the record is named after
-// the file (without its extension).
+// extension must match the original: a file with another extension is answered `400`
+// with storage's sentence. The record keeps the `recordName` sent with the file; without
+// one it is named after the file (without its extension). When the name is taken or
+// storage refuses the new file, the record and its file are left as they were. A file within this route's limit but over storage's own is
+// answered `413` by storage after the handler runs, with storage's sentence.
+//
+// A file whose leading bytes do not match its own type, or the type the record is
+// served as, is answered `400` before anything is stored. Only PNG, JPEG, GIF, WebP, PDF,
+// DOC, XLS, PPT, DOCX, XLSX and PPTX are checked; other types, including macro-enabled
+// and template Office files, are not. Office files are checked by their container header
+// only (ZIP for DOCX, XLSX and PPTX; OLE for DOC, XLS and PPT), not by their format or
+// contents. When the record's own type is one of the checked types, the new file is
+// stored under that type instead of the MIME type the client sent.
 //
 // **Side effects:**
 //
@@ -2681,6 +2738,10 @@ func (s *KnowledgeBase) UpdateRecordForm(ctx context.Context, recordID string, b
 	case httpRes.StatusCode == 404:
 		fallthrough
 	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 413:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -2706,6 +2767,8 @@ func (s *KnowledgeBase) UpdateRecordForm(ctx context.Context, recordID string, b
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 502:
 		fallthrough
 	case httpRes.StatusCode == 503:
 		switch {
@@ -2771,15 +2834,9 @@ func (s *KnowledgeBase) UpdateRecordForm(ctx context.Context, recordID string, b
 // - Associated storage file
 // - Indexed content and embeddings
 //
-// **Trash:** With "Move Deleted Records to the Trash" on in Labs, the record
-// goes to the trash instead: it disappears from search, chat and lists at once,
-// its embeddings are removed, and the record and its file stay until the scheduled
-// purge. The response then carries `softDeleted: true` and the `batchId`, and the
-// record can be brought back with `POST /knowledgeBase/record/{recordId}/restore`.
-// With the setting off, the delete is immediate and cannot be undone.
-// A folder sent to the trash this way goes alone: the records inside it stay live and
-// readable. `DELETE /knowledgeBase/{kbId}/folder/{folderId}` trashes a folder with its
-// contents.
+// The delete is immediate and cannot be undone; a collection has no trash.
+// A folder deleted this way is deleted with everything inside it, as
+// `DELETE /knowledgeBase/{kbId}/folder/{folderId}` deletes it.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *KnowledgeBase) DeleteRecord(ctx context.Context, recordID string, opts ...operations.Option) (*operations.DeleteRecordResponse, error) {
@@ -3051,29 +3108,14 @@ func (s *KnowledgeBase) DeleteRecord(ctx context.Context, recordID string, opts 
 }
 
 // RestoreRecord - Restore a deleted record
-// Bring a record back from the trash, together with everything deleted in the
-// same action: a folder comes back with its contents, a file with its
-// attachments, a multi-select delete with every item it removed.
-//
-// Needs "Move Deleted Records to the Trash" on in Labs.
-//
-// **Required permission:** the role the delete needed. A single file needs
-// OWNER, WRITER or FILEORGANIZER on its collection; a folder or several items
-// need OWNER or WRITER.
-//
-// **Names:** an item whose name another item next to it now uses comes back
-// as "name (restored)" (a file keeps its extension: "report (restored).pdf").
-//
-// **Search:** restored files are indexed again, so they return to search and
-// chat once indexing finishes. `reindexPending` lists any that could not be
-// queued; reindex those by hand. A file that is back but whose indexing never
-// started is queued again when it is restored again, and the indexing service
-// queues it on its own after about an hour.
-//
-// A record that is not in the trash answers 200 with nothing restored.
-// The query string and any request body are ignored.
+// Deleting from a collection is permanent, so there is nothing to restore: this
+// always answers `403`, whatever the record. Kept so existing clients get a clear
+// answer; the `200` response below is no longer sent. A record from a connected app
+// returns at the next sync once its source has it again.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
+//
+// Deprecated: This will be removed in a future release, please migrate away from it as soon as possible.
 func (s *KnowledgeBase) RestoreRecord(ctx context.Context, recordID string, opts ...operations.Option) (*operations.RestoreRecordResponse, error) {
 	request := operations.RestoreRecordRequest{
 		RecordID: recordID,
@@ -3343,15 +3385,14 @@ func (s *KnowledgeBase) RestoreRecord(ctx context.Context, recordID string, opts
 }
 
 // RestoreRecords - Restore several deleted records
-// Restore up to 100 records from the trash. Each id is restored as
-// `POST /knowledgeBase/record/{recordId}/restore` restores it, with everything
-// deleted along with it; ids from one delete are restored once. Every id gets its
-// own outcome in `results`, so one refusal does not hold the others back, and the
-// answer is 200 whatever the outcomes: with the trash turned off in Labs every id is
-// refused with `code: 403` inside a 200. An id listed twice is answered once. Body
+// Deleting from a collection is permanent, so there is nothing to restore: every id
+// in `recordIds` is refused with `code: 403` in `results`, inside a `200`. Kept so
+// existing clients get a clear answer. An id listed twice is answered once. Body
 // fields other than `recordIds` are ignored.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
+//
+// Deprecated: This will be removed in a future release, please migrate away from it as soon as possible.
 func (s *KnowledgeBase) RestoreRecords(ctx context.Context, request components.RestoreRecordsRequestBody, opts ...operations.Option) (*operations.RestoreRecordsResponse, error) {
 	o := operations.Options{}
 	supportedOptions := []string{
@@ -3622,35 +3663,13 @@ func (s *KnowledgeBase) RestoreRecords(ctx context.Context, request components.R
 }
 
 // ListTrash - List a collection's recently deleted items
-// One page of what was deleted from a collection and can still be restored,
-// newest first. Each item is what one delete removed, as a restore brings it back
-// whole: a folder deleted with its contents is one item, and so is a multi-select
-// delete (`rootCount` items selected, some named in `otherRootNames`). `itemCount`
-// says how many records it holds, the folder included.
-//
-// A folder deleted with `DELETE /knowledgeBase/{kbId}/folder/{folderId}` takes its
-// contents along. A folder deleted with `DELETE /knowledgeBase/record/{recordId}`
-// goes to the trash alone (`itemCount` 1): the records inside it stay live.
-// Restore an item with `POST /knowledgeBase/record/{recordId}/restore`, using its `id`.
-//
-// Needs "Move Deleted Records to the Trash" on in Labs.
-//
-// **Who sees what:** the list holds what the caller may restore. OWNER and
-// WRITER see every item; FILEORGANIZER sees single files only; other roles are
-// refused. The workspace and user always come from the sign-in.
-//
-// **Removed for good:** the scheduled cleanup may remove an item from
-// `removableAfterTimestamp` on (at least 14 days after it was deleted by
-// default; it runs every 14 days, so an item stays 14 to 28 days). It is
-// absent when the retention settings can't be read.
-//
-// An item whose folder is also in the trash (`parentInTrash`) can only be
-// restored after that folder.
-//
-// **Request:** query parameters other than `page` and `limit` are ignored. A page past
-// the last one is answered `200` with no items.
+// Deleting from a collection is permanent, so a collection has no deleted items
+// to list: this always answers `403`. Kept so existing clients get a clear answer;
+// the `200` response below is no longer sent.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
+//
+// Deprecated: This will be removed in a future release, please migrate away from it as soon as possible.
 func (s *KnowledgeBase) ListTrash(ctx context.Context, kbID string, page *int64, limit *int64, opts ...operations.Option) (*operations.ListTrashResponse, error) {
 	request := operations.ListTrashRequest{
 		KbID:  kbID,
@@ -3956,6 +3975,27 @@ func (s *KnowledgeBase) ListTrash(ctx context.Context, kbID string, page *int64,
 //
 // **Request:** unknown query parameters are ignored.
 //
+// **Caching and ranges.** A request without `If-None-Match` and without the header
+// `X-Record-Content-Open: 1` is answered as it always was, whatever other headers it
+// carries (a bare `Range` or `If-Range` is ignored and the whole file is sent). A request that carries
+// `If-None-Match` or that header gets `Cache-Control: private, no-store`, and for a file
+// stored in the platform's own storage an `ETag` that changes when the stored file changes
+// (a converted PDF has a weak `ETag`). A client may send that value back in
+// `If-None-Match`; if the file is unchanged and the caller may read it, the answer is `304`
+// with no body. Every refusal is evaluated first, so a caller without access gets the
+// refusal even with a valid `If-None-Match`, and a refusal never carries an `ETag`.
+// Content from a connected source and artifact content carry no `ETag` and never answer
+// `304`.
+//
+// The original bytes of a stored file can be read in parts, on a request that also carries
+// `If-None-Match` or `X-Record-Content-Open: 1`: a request with one range,
+// `Range: bytes=a-b` or `bytes=a-`, of at most 8 MiB is answered `206` with `Content-Range`,
+// and `Accept-Ranges: bytes` says so. A range that starts at or after the end of the file is
+// answered `416` with `Content-Range: bytes */<length>`. Any other `Range` (a suffix, several
+// ranges, a larger span, a malformed value) is ignored and the whole file is sent. A request
+// with `If-Range` is answered with a range only while the value is the current strong
+// `ETag`; otherwise the whole file is sent. A converted PDF is never answered in parts.
+//
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *KnowledgeBase) StreamRecordBuffer(ctx context.Context, recordID string, convertTo *string, version *int64, opts ...operations.Option) (*operations.StreamRecordBufferResponse, error) {
 	request := operations.StreamRecordBufferRequest{
@@ -4203,6 +4243,8 @@ func (s *KnowledgeBase) StreamRecordBuffer(ctx context.Context, recordID string,
 	case httpRes.StatusCode == 404:
 		fallthrough
 	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 422:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -4253,6 +4295,10 @@ func (s *KnowledgeBase) StreamRecordBuffer(ctx context.Context, recordID string,
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 502:
+		fallthrough
+	case httpRes.StatusCode == 503:
+		fallthrough
+	case httpRes.StatusCode == 504:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -4331,7 +4377,7 @@ func (s *KnowledgeBase) StreamRecordBuffer(ctx context.Context, recordID string,
 // refused with `400`.
 //
 // **Access:** a caller with no role on the knowledge base gets `404`
-// (`Knowledge base <kbId> not found`), a `READER` gets `403`.
+// (`Knowledge base not found`), a `READER` gets `403`.
 //
 // **Response:** Returns `id` and `name` for the created folder.
 //
@@ -4648,7 +4694,7 @@ func (s *KnowledgeBase) CreateFolder(ctx context.Context, kbID string, body oper
 // refused with `400`.
 //
 // **Access:** a caller with no role on the knowledge base gets `404`
-// (`Knowledge base <kbId> not found`), a `READER` gets `403`.
+// (`Knowledge base not found`), a `READER` gets `403`.
 //
 // **Response:** Returns `id` and `name` for the created folder.
 //
@@ -5237,11 +5283,7 @@ func (s *KnowledgeBase) UpdateFolder(ctx context.Context, kbID string, folderID 
 //
 // **Cascade delete:**
 //
-// All subfolders and records within are deleted for good, unless "Move Deleted Records
-// to the Trash" (Labs flag `ENABLE_SOFT_DELETE`) is on: then they all go to the trash and
-// can be brought back with `POST /knowledgeBase/record/{folderId}/restore`. The response
-// is the same in both cases. Known gap: while in the trash, the folder is still listed
-// in `folders` by `GET /knowledgeBase/{kbId}`, although its records answer `404`.
+// All subfolders and records within are deleted for good; this cannot be undone.
 //
 // **Request:** `kbId` and `folderId` are only checked to be non-empty; any query string
 // or body is ignored.
@@ -5466,6 +5508,8 @@ func (s *KnowledgeBase) DeleteFolder(ctx context.Context, kbID string, folderID 
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -5536,6 +5580,9 @@ func (s *KnowledgeBase) DeleteFolder(ctx context.Context, kbID string, folderID 
 //
 // Use `files_metadata` to provide additional info like file paths and last modified timestamps.
 // A path with folders (`docs/2026/a.txt`) creates those folders, as a folder upload does.
+// A path with a folder that is `.`, `..` or blank (`../a.txt`, `docs/ /a.txt`), or with an empty
+// segment (`docs//a.txt`, `/a.txt`), creates nothing: every file in the request is reported as
+// `file:failed`.
 //
 // **Rejected files**
 //
@@ -5786,7 +5833,9 @@ func (s *KnowledgeBase) UploadRecords(ctx context.Context, kbID string, body ope
 		fallthrough
 	case httpRes.StatusCode == 409:
 		fallthrough
-	case httpRes.StatusCode == 429:
+	case httpRes.StatusCode == 413:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -5811,7 +5860,34 @@ func (s *KnowledgeBase) UploadRecords(ctx context.Context, kbID string, body ope
 			}
 			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
 		}
+	case httpRes.StatusCode == 429:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.UploadRecordsTooManyRequests
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
 	case httpRes.StatusCode == 500:
+		fallthrough
+	case httpRes.StatusCode == 503:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -6133,6 +6209,288 @@ func (s *KnowledgeBase) GetUploadLimits(ctx context.Context, opts ...operations.
 
 }
 
+// GetUploadReadiness - Check that files can be uploaded
+// Ask whether an upload would be accepted, before any file is sent. It runs the same checks the
+// upload routes run after the files arrive, so a client can show the setup card first and the
+// person never waits on an upload that is then refused.
+//
+// **Query:** `kind` is `files` (default; a knowledge base upload: embedding model and file storage chosen,
+// and a chat model when a named file is a spreadsheet or an image, or when no `name` is given, since the
+// file may then be either) or `attachment` (a chat attachment: file storage chosen). `name` may repeat,
+// one per file already chosen; it is read only for its extension.
+//
+// **Answer:** `200` with `ready: true` when the upload would pass. Otherwise `424` `SETUP_REQUIRED`
+// naming everything that is missing at once. A setting that cannot be read counts as ready, as it
+// does on the upload routes. Nothing is stored. Any signed-in member may ask.
+//
+// If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
+func (s *KnowledgeBase) GetUploadReadiness(ctx context.Context, kind *operations.Kind, name []string, opts ...operations.Option) (*operations.GetUploadReadinessResponse, error) {
+	request := operations.GetUploadReadinessRequest{
+		Kind: kind,
+		Name: name,
+	}
+
+	o := operations.Options{}
+	supportedOptions := []string{
+		operations.SupportedOptionRetries,
+		operations.SupportedOptionTimeout,
+	}
+
+	for _, opt := range opts {
+		if err := opt(&o, supportedOptions...); err != nil {
+			return nil, fmt.Errorf("error applying option: %w", err)
+		}
+	}
+
+	var baseURL string
+	if o.ServerURL == nil {
+		baseURL = utils.ReplaceParameters(s.sdkConfiguration.GetServerDetails())
+	} else {
+		baseURL = *o.ServerURL
+	}
+	opURL, err := url.JoinPath(baseURL, "/knowledgeBase/upload-readiness")
+	if err != nil {
+		return nil, fmt.Errorf("error generating URL: %w", err)
+	}
+
+	hookCtx := hooks.HookContext{
+		SDK:              s.rootSDK,
+		SDKConfiguration: s.sdkConfiguration,
+		BaseURL:          baseURL,
+		Context:          ctx,
+		OperationID:      "getUploadReadiness",
+		OAuth2Scopes:     []string{"kb:read"},
+		SecuritySource:   s.sdkConfiguration.Security,
+	}
+
+	timeout := o.Timeout
+	if timeout == nil {
+		timeout = s.sdkConfiguration.Timeout
+	}
+
+	if timeout != nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, *timeout)
+		defer cancel()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", opURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", s.sdkConfiguration.UserAgent)
+
+	if err := utils.PopulateQueryParams(ctx, req, request, nil, nil); err != nil {
+		return nil, fmt.Errorf("error populating query params: %w", err)
+	}
+
+	if err := utils.PopulateSecurity(ctx, req, s.sdkConfiguration.Security, "BearerAuth", "Oauth2"); err != nil {
+		return nil, err
+	}
+
+	for k, v := range o.SetHeaders {
+		req.Header.Set(k, v)
+	}
+
+	globalRetryConfig := s.sdkConfiguration.RetryConfig
+	retryConfig := o.Retries
+	if retryConfig == nil {
+		if globalRetryConfig != nil {
+			retryConfig = globalRetryConfig
+		}
+	}
+
+	var httpRes *http.Response
+	if retryConfig != nil {
+		httpRes, err = utils.Retry(ctx, utils.Retries{
+			Config: retryConfig,
+			StatusCodes: []string{
+				"429",
+				"500",
+				"502",
+				"503",
+				"504",
+			},
+		}, func() (*http.Response, error) {
+			if req.Body != nil && req.Body != http.NoBody && req.GetBody != nil {
+				copyBody, err := req.GetBody()
+
+				if err != nil {
+					return nil, err
+				}
+
+				req.Body = copyBody
+			}
+
+			req, err = s.hooks.BeforeRequest(hooks.BeforeRequestContext{HookContext: hookCtx}, req)
+			if err != nil {
+				if retry.IsPermanentError(err) || retry.IsTemporaryError(err) {
+					return nil, err
+				}
+
+				return nil, retry.Permanent(err)
+			}
+
+			httpRes, err := s.sdkConfiguration.Client.Do(req)
+			if err != nil || httpRes == nil {
+				if err != nil {
+					err = fmt.Errorf("error sending request: %w", err)
+				} else {
+					err = fmt.Errorf("error sending request: no response")
+				}
+
+				_, err = s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, nil, err)
+			}
+			return httpRes, err
+		})
+
+		if err != nil {
+			return nil, err
+		} else {
+			httpRes, err = s.hooks.AfterSuccess(hooks.AfterSuccessContext{HookContext: hookCtx}, httpRes)
+			if err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		req, err = s.hooks.BeforeRequest(hooks.BeforeRequestContext{HookContext: hookCtx}, req)
+		if err != nil {
+			return nil, err
+		}
+
+		httpRes, err = s.sdkConfiguration.Client.Do(req)
+		if err != nil || httpRes == nil {
+			if err != nil {
+				err = fmt.Errorf("error sending request: %w", err)
+			} else {
+				err = fmt.Errorf("error sending request: no response")
+			}
+
+			_, err = s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, nil, err)
+			return nil, err
+		} else if utils.MatchStatusCodes([]string{"4XX", "5XX"}, httpRes.StatusCode) {
+			_httpRes, err := s.hooks.AfterError(hooks.AfterErrorContext{HookContext: hookCtx}, httpRes, nil)
+			if err != nil {
+				return nil, err
+			} else if _httpRes != nil {
+				httpRes = _httpRes
+			}
+		} else {
+			httpRes, err = s.hooks.AfterSuccess(hooks.AfterSuccessContext{HookContext: hookCtx}, httpRes)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	res := &operations.GetUploadReadinessResponse{
+		HTTPMeta: components.HTTPMetadata{
+			Request:  req,
+			Response: httpRes,
+		},
+	}
+
+	switch {
+	case httpRes.StatusCode == 200:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out components.UploadReadinessResponseSchema
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, err
+			}
+
+			res.UploadReadinessResponseSchema = &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 401:
+		fallthrough
+	case httpRes.StatusCode == 403:
+		fallthrough
+	case httpRes.StatusCode == 424:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode == 500:
+		switch {
+		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+
+			var out apierrors.ErrorResponse
+			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
+				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
+			}
+
+			out.HTTPMeta = components.HTTPMetadata{
+				Request:  req,
+				Response: httpRes,
+			}
+			return nil, &out
+		default:
+			rawBody, err := utils.ConsumeRawBody(httpRes)
+			if err != nil {
+				return nil, err
+			}
+			return nil, apierrors.NewAPIError(fmt.Sprintf("unknown content-type received: %s", httpRes.Header.Get("Content-Type")), httpRes.StatusCode, string(rawBody), httpRes)
+		}
+	case httpRes.StatusCode >= 400 && httpRes.StatusCode < 500:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
+	case httpRes.StatusCode >= 500 && httpRes.StatusCode < 600:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("API error occurred", httpRes.StatusCode, string(rawBody), httpRes)
+	default:
+		rawBody, err := utils.ConsumeRawBody(httpRes)
+		if err != nil {
+			return nil, err
+		}
+		return nil, apierrors.NewAPIError("unknown status code returned", httpRes.StatusCode, string(rawBody), httpRes)
+	}
+
+	return res, nil
+
+}
+
 // ReindexRecord - Reindex single record
 // Trigger reindexing for a specific record.
 //
@@ -6151,10 +6509,13 @@ func (s *KnowledgeBase) GetUploadLimits(ctx context.Context, opts ...operations.
 //
 // **Access:** any role on the record's knowledge base may reindex it, `READER` included.
 // For a connector record, read access to the record is enough. A record of a disabled
-// connector is refused with `409`, a record in the trash with `400`.
+// connector is refused with `409`, an uploaded file in the trash with `400`; both are told
+// only to a caller who may open the record. Nobody can open a connector record in the trash,
+// so it is answered like any record the caller has no access to.
 //
-// **Request:** only `depth` and `statusFilters` are read; other body fields (`force`
-// included) and any query parameter are ignored. The body is optional.
+// **Request:** only `depth`, `statusFilters` and `force` are read; other body fields and any
+// query parameter are ignored. The body is optional. `force: true` re-parses and re-indexes the
+// record without reusing any stored result.
 //
 // If set, this operation will use either [Security.BearerAuth] or [Security.Oauth2] from the global security.
 func (s *KnowledgeBase) ReindexRecord(ctx context.Context, recordID string, body *components.ReindexRecordRequestBody, opts ...operations.Option) (*operations.ReindexRecordResponse, error) {
@@ -6358,6 +6719,8 @@ func (s *KnowledgeBase) ReindexRecord(ctx context.Context, recordID string, body
 	case httpRes.StatusCode == 404:
 		fallthrough
 	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -6450,7 +6813,7 @@ func (s *KnowledgeBase) ReindexRecord(ctx context.Context, recordID string, body
 //
 // **Access:** the caller needs access to the record group (an organization-wide
 // connector gives it to every member; a personal one only to its owner); without it the
-// answer is `403`. A record group of a disabled connector is refused with `409`.
+// answer is the `404` of an unknown ID. A record group of a disabled connector is refused with `409`.
 //
 // **Request:** only `depth` and `statusFilters` are read; other body fields (`force`
 // included) and any query parameter are ignored. The body is optional.
@@ -6657,6 +7020,8 @@ func (s *KnowledgeBase) ReindexRecordGroup(ctx context.Context, recordGroupID st
 	case httpRes.StatusCode == 404:
 		fallthrough
 	case httpRes.StatusCode == 409:
+		fallthrough
+	case httpRes.StatusCode == 424:
 		switch {
 		case utils.MatchContentType(httpRes.Header.Get("Content-Type"), `application/json`):
 			rawBody, err := utils.ConsumeRawBody(httpRes)
@@ -7055,10 +7420,13 @@ func (s *KnowledgeBase) MoveRecord(ctx context.Context, kbID string, recordID st
 // **Expanding the response**
 //
 // Use the `include` parameter to request additional sections:
-// - `availableFilters` — adds `filters.available` with all filter options
-// - `counts` — adds a `counts` summary broken down by node type
-// - `breadcrumbs` — adds the breadcrumb trail (empty at root level)
-// - `permissions` — adds the caller's permission flags
+//   - `availableFilters` — adds `filters.available` with all filter options
+//   - `counts` — adds a `counts` summary broken down by node type
+//   - `breadcrumbs` — adds the breadcrumb trail (empty at root level)
+//   - `permissions` — adds the caller's permission flags
+//   - `exactTotal` — counts every item, where `pagination.exactTotalAvailable`
+//     says that is possible, instead of answering a quick count. If that takes too
+//     long or a source is syncing, `pagination.totalCapped` is still `true`
 //
 // **A connected app with a limit**
 //
@@ -7091,9 +7459,9 @@ func (s *KnowledgeBase) MoveRecord(ctx context.Context, kbID string, recordID st
 //
 // **Request checking**
 //
-// This route has no request validator of its own; the query is passed on and
-// checked by the connector service. Query parameters not listed here are
-// ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
+// The query is passed on and checked by the connector service. `kbIds` is
+// refused with `400`: send collection ids in `connectorIds`. Other query
+// parameters not listed here are ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
 // (or `page` below 1 or `limit` outside 1-200, or either sent more than once) is answered
 // `422`; a refused filter value is answered `400`.
 //
@@ -7321,7 +7689,7 @@ func (s *KnowledgeBase) GetKnowledgeHubRootNodes(ctx context.Context, request op
 				return nil, err
 			}
 
-			var out apierrors.GetKnowledgeHubRootNodesUnprocessableEntityError
+			var out apierrors.UnprocessableEntityError
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}
@@ -7458,9 +7826,9 @@ func (s *KnowledgeBase) GetKnowledgeHubRootNodes(ctx context.Context, request op
 //
 // **Request checking**
 //
-// This route has no request validator of its own; the path values and the query
-// are checked by the connector service. Query parameters not listed here are
-// ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
+// The path values and the query are checked by the connector service. `kbIds`
+// is refused with `400`: send collection ids in `connectorIds`. Other query
+// parameters not listed here are ignored. A wrong type for `page`, `limit`, `onlyContainers` or `flattened`
 // (or `page` below 1 or `limit` outside 1-200) is answered `422`; other refusals,
 // `page` above 50 and an unusable `cursor` included, are `400`.
 //
@@ -7690,7 +8058,7 @@ func (s *KnowledgeBase) GetKnowledgeHubChildNodes(ctx context.Context, request o
 				return nil, err
 			}
 
-			var out apierrors.GetKnowledgeHubRootNodesUnprocessableEntityError
+			var out apierrors.UnprocessableEntityError
 			if err := utils.UnmarshalJsonFromResponseBody(bytes.NewBuffer(rawBody), &out, ""); err != nil {
 				return nil, apierrors.NewResponseValidationError("response did not match the declared error schema", httpRes.StatusCode, string(rawBody), httpRes, err)
 			}

@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // SemanticSearchHit - One search hit returned by the retrieval service. Most hits use string `content`;
@@ -23,8 +23,12 @@ type SemanticSearchHit struct {
 	// Block type for this hit. Common values: `text`, `image`, `table_row`, `table`,
 	// `record_summary` (whole-record semantic summary — `block_index` is `null` for these hits).
 	//
-	BlockType  optionalnullable.OptionalNullable[string] `json:"block_type,omitzero"`
-	BlockIndex optionalnullable.OptionalNullable[int64]  `json:"block_index,omitzero"`
+	BlockType optionalnullable.OptionalNullable[string] `json:"block_type,omitzero"`
+	// What a text block is within its document, when the parser recorded it: `heading`,
+	// `paragraph`, `list_item`, `quote`, `code`... Absent when it did not.
+	//
+	BlockSubType *string                                  `json:"block_sub_type,omitzero"`
+	BlockIndex   optionalnullable.OptionalNullable[int64] `json:"block_index,omitzero"`
 	// For a block of source code, the symbol it holds, written `kind:Scope.name` (for example
 	// `method:Outer.Inner.run`). A span with no name is addressed by its lines instead:
 	// `kind:L{line}` for one line (`statements:L1`), `kind:L{start}-{end}` for several
@@ -112,6 +116,13 @@ func (s *SemanticSearchHit) GetBlockType() optionalnullable.OptionalNullable[str
 		return nil
 	}
 	return s.BlockType
+}
+
+func (s *SemanticSearchHit) GetBlockSubType() *string {
+	if s == nil {
+		return nil
+	}
+	return s.BlockSubType
 }
 
 func (s *SemanticSearchHit) GetBlockIndex() optionalnullable.OptionalNullable[int64] {

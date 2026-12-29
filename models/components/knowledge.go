@@ -3,12 +3,41 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
+// KnowledgeAccessLimit - The connector's access limit. When it refuses a viewer who is not an
+// admin, `name` and `displayName` are the connector id and the saved
+// node titles in `filters` and `filtersParsed` are left out.
+type KnowledgeAccessLimit string
+
+const (
+	KnowledgeAccessLimitCreator KnowledgeAccessLimit = "CREATOR"
+	KnowledgeAccessLimitOrg     KnowledgeAccessLimit = "ORG"
+)
+
+func (e KnowledgeAccessLimit) ToPointer() *KnowledgeAccessLimit {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *KnowledgeAccessLimit) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "CREATOR", "ORG":
+			return true
+		}
+	}
+	return false
+}
+
 type KnowledgeNode struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID string `json:"id"`
+	// Left out on GET when the source's access limit refuses a viewer who
+	// is not an admin. On update, the stored title is kept for such an editor.
+	//
+	Name *string `json:"name,omitzero"`
 	// `recordGroup`, `folder` or `record`.
 	NodeType string `json:"nodeType"`
 }
@@ -20,9 +49,9 @@ func (k *KnowledgeNode) GetID() string {
 	return k.ID
 }
 
-func (k *KnowledgeNode) GetName() string {
+func (k *KnowledgeNode) GetName() *string {
 	if k == nil {
-		return ""
+		return nil
 	}
 	return k.Name
 }
@@ -86,6 +115,11 @@ type Knowledge struct {
 	Name        *string `json:"name,omitzero"`
 	Type        *string `json:"type,omitzero"`
 	DisplayName *string `json:"displayName,omitzero"`
+	// The connector's access limit. When it refuses a viewer who is not an
+	// admin, `name` and `displayName` are the connector id and the saved
+	// node titles in `filters` and `filtersParsed` are left out.
+	//
+	AccessLimit optionalnullable.OptionalNullable[KnowledgeAccessLimit] `json:"accessLimit,omitzero"`
 	// Knowledge scope filter as stored on the graph edge. The Node `getAgent`
 	// handler proxies this field unchanged from the AI service (only `agent.id`
 	// is stripped). May be a JSON string (typical graph storage) or an object.
@@ -144,6 +178,13 @@ func (k *Knowledge) GetDisplayName() *string {
 		return nil
 	}
 	return k.DisplayName
+}
+
+func (k *Knowledge) GetAccessLimit() optionalnullable.OptionalNullable[KnowledgeAccessLimit] {
+	if k == nil {
+		return nil
+	}
+	return k.AccessLimit
 }
 
 func (k *Knowledge) GetFilters() *AgentFilters {

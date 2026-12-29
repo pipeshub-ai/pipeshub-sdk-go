@@ -3,12 +3,15 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type AgentKnowledgeFiltersParsedNode struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID string `json:"id"`
+	// Left out on GET when the source's access limit refuses a viewer who
+	// is not an admin. On update, the stored title is kept for such an editor.
+	//
+	Name *string `json:"name,omitzero"`
 	// `recordGroup`, `folder` or `record`.
 	NodeType string `json:"nodeType"`
 }
@@ -31,9 +34,9 @@ func (a *AgentKnowledgeFiltersParsedNode) GetID() string {
 	return a.ID
 }
 
-func (a *AgentKnowledgeFiltersParsedNode) GetName() string {
+func (a *AgentKnowledgeFiltersParsedNode) GetName() *string {
 	if a == nil {
-		return ""
+		return nil
 	}
 	return a.Name
 }

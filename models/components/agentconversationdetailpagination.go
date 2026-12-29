@@ -22,8 +22,9 @@ func (m *MessageRange) GetEnd() int64 {
 }
 
 // AgentConversationDetailPagination - Message pagination returned inside the `conversation` object. The
-// handler paginates backwards from the end of the stored message array,
-// then sorts the selected page in memory before serialization.
+// handler paginates backwards from the end of the stored message array.
+// The selected page keeps the stored order, unless `sortBy` names
+// `messageType` or `content`, which sorts the page by that field.
 type AgentConversationDetailPagination struct {
 	Page       int64 `json:"page"`
 	Limit      int64 `json:"limit"`

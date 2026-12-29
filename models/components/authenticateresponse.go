@@ -5,7 +5,7 @@ package components
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
 type AuthenticateResponseType string
@@ -17,7 +17,7 @@ const (
 )
 
 // AuthenticateResponse - Either the next step in a multi-factor flow (`status`, `nextStep`, `allowedMethods`, `authProviders`)
-// or final tokens (`message`, `accessToken`, `refreshToken`).
+// or final tokens (`message`, `accessToken`, and `refreshToken` or `session: cookie`).
 type AuthenticateResponse struct {
 	AuthenticateMultiStepResponse *AuthenticateMultiStepResponse `queryParam:"inline" union:"member"`
 	AuthenticateFinalResponse     *AuthenticateFinalResponse     `queryParam:"inline" union:"member"`

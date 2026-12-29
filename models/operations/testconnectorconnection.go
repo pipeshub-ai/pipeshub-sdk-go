@@ -3,13 +3,18 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type TestConnectorConnectionRequestBody struct {
 	// Auth values, keyed by the fields of the connector's auth schema
 	Auth map[string]any `json:"auth"`
+	// The auth type the form was filled for, when the connector offers several
+	// (for example `KEY_PAIR` for Snowflake); `auth` then holds only that type's fields.
+	// When editing an instance, its saved auth type is kept.
+	//
+	AuthType *string `json:"authType,omitzero"`
 	// Instance being edited; its saved auth values fill in fields left out.
 	// A secret sent as `••••••••` (the mask the config routes return) keeps the
 	// stored value; any other value that is sent replaces the saved one.
@@ -22,6 +27,13 @@ func (t *TestConnectorConnectionRequestBody) GetAuth() map[string]any {
 		return map[string]any{}
 	}
 	return t.Auth
+}
+
+func (t *TestConnectorConnectionRequestBody) GetAuthType() *string {
+	if t == nil {
+		return nil
+	}
+	return t.AuthType
 }
 
 func (t *TestConnectorConnectionRequestBody) GetConnectorID() *string {
@@ -53,7 +65,7 @@ func (t *TestConnectorConnectionRequest) GetBody() TestConnectorConnectionReques
 	return t.Body
 }
 
-// TestConnectorConnectionResponseBody - Check ran; see <code>success</code>
+// TestConnectorConnectionResponseBody - Check ran; see `success`
 type TestConnectorConnectionResponseBody struct {
 	// Whether the connector reached the source with these settings
 	Success bool `json:"success"`
@@ -77,7 +89,7 @@ func (t *TestConnectorConnectionResponseBody) GetMessage() string {
 
 type TestConnectorConnectionResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// Check ran; see <code>success</code>
+	// Check ran; see `success`
 	Object *TestConnectorConnectionResponseBody
 }
 

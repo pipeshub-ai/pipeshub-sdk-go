@@ -5,8 +5,8 @@ package apierrors
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type StreamRecordBufferInternalServerErrorType string
@@ -17,8 +17,8 @@ const (
 	StreamRecordBufferInternalServerErrorTypeUnknown                   StreamRecordBufferInternalServerErrorType = "Unknown"
 )
 
-// StreamRecordBufferInternalServerError - Internal streaming failure, downstream conversion failure, or connector/backend
-// error proxied by the gateway.
+// StreamRecordBufferInternalServerError - Internal streaming failure, downstream conversion failure, or a 500 answered by the
+// connector service and relayed by the gateway.
 //
 // A JSON body larger than 10 MB, or a form-encoded body larger than 100 KB or with more than 1000 fields, is answered `413` by the app-wide body parsers instead, also before authentication.
 type StreamRecordBufferInternalServerError struct {
@@ -162,9 +162,7 @@ const (
 	ForbiddenTypeUnknown                   ForbiddenType = "Unknown"
 )
 
-// Forbidden - Forbidden. Returned when the OAuth token is missing the required `kb:read` scope
-// (`ErrorResponse`), or as `{"error": "You do not have permission to access this record"}`
-// when the caller has no access to the record or the record is in the trash.
+// Forbidden - Forbidden. Returned when the OAuth token is missing the required `kb:read` scope.
 type Forbidden struct {
 	ErrorResponse             *ErrorResponse             `queryParam:"inline" union:"member"`
 	StreamRecordErrorResponse *StreamRecordErrorResponse `queryParam:"inline" union:"member"`

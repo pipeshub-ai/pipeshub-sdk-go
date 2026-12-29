@@ -5,7 +5,8 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -110,6 +111,33 @@ func (e *AddMessageRequestKeywordSearchBudget) UnmarshalJSON(data []byte) error 
 	}
 }
 
+// AddMessageRequestCodeVectorScope - Experiment, for measuring retrieval on source code. `units` (the default, also when left out) searches every point an indexed code file has: one per function or class, plus the file's summary. `summary` searches a code file by its summary alone; the symbols inside it are not matched. Other records are searched the same either way, and what you may read does not change: the option only narrows the search. It applies to the semantic search, not to keyword (grep) or knowledge-graph results. In chat, `summary` runs the turn on the legacy chat loop, so it does not take the durable chat path; `units` and leaving it out route the turn as before. Until the code files already indexed have been prepared for it (a one-time job the indexing service runs after an upgrade), `summary` is refused rather than answered in part: `/search` and `/retrieve` and the non-streaming chat routes answer 422 with a message, and a chat stream ends with an error frame whose `code` is `code_vector_scope_not_ready`. Search without the option meanwhile. Text points of a code file written before block types were recorded are also left out of a `summary` search. Indexing the record again does not bring them back, because a block whose content is unchanged keeps its points: they come back only if that record's points are deleted before it is indexed again, or if the deployment keeps the old copy served while a re-index writes a new one (`INDEXING_KEEP_OLD_COPY`), which writes every point afresh.
+type AddMessageRequestCodeVectorScope string
+
+const (
+	AddMessageRequestCodeVectorScopeUnits   AddMessageRequestCodeVectorScope = "units"
+	AddMessageRequestCodeVectorScopeSummary AddMessageRequestCodeVectorScope = "summary"
+)
+
+func (e AddMessageRequestCodeVectorScope) ToPointer() *AddMessageRequestCodeVectorScope {
+	return &e
+}
+func (e *AddMessageRequestCodeVectorScope) UnmarshalJSON(data []byte) error {
+	var v string
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	switch v {
+	case "units":
+		fallthrough
+	case "summary":
+		*e = AddMessageRequestCodeVectorScope(v)
+		return nil
+	default:
+		return fmt.Errorf("invalid value for AddMessageRequestCodeVectorScope: %v", v)
+	}
+}
+
 // AddMessageRequestReasoningEffort - How hard a reasoning model should think for this turn. Saved in
 // the conversation's `modelInfo`.
 type AddMessageRequestReasoningEffort string
@@ -150,10 +178,29 @@ func (e *AddMessageRequestReasoningEffort) UnmarshalJSON(data []byte) error {
 // AddMessageRequest - Request body for adding a message to an existing conversation.
 // Fields not listed here are dropped by the gateway's validator, not refused.
 type AddMessageRequest struct {
+	// Inside a project: the caller turned every one of the project's
+	// sources off. Empty `filters` then search only the project's own
+	// uploaded files instead of its whole scope. Left out, empty
+	// `filters` in a project mean the whole project. When the project
+	// can't be loaded for the turn, as after the caller lost access to
+	// it, no source is searched. Ignored outside a project, unless
+	// `appliedFilters.narrowed` is `true`: that question comes from a
+	// project the chat has left since, and no source is searched.
+	//
+	NoSources *bool `json:"noSources,omitzero"`
 	// The follow-up question or message content. Held to the same
 	// 100,000-character limit as the first message of a conversation.
 	//
 	Query string `json:"query"`
+	// Record ids (UUIDs) to limit this turn to, with everything under
+	// them. The same as listing them in `filters.records`; both lists
+	// are merged.
+	//
+	RecordIds []string `json:"recordIds,omitzero"`
+	// `null`, for `filters` or for any source list in it, means not given: the request runs as
+	// if it were left out. On an agent turn that is the agent's own knowledge of that kind.
+	// An empty list keeps its meaning: none of that kind. A `null` `people` is refused.
+	//
 	// What retrieval is narrowed to for a turn: whole apps, and selections below app
 	// level (record groups, folders, records). The keys are a union. For **org assistant**
 	// chat streams, send explicit lists. For **agent** chat streams, send explicit id lists,
@@ -166,9 +213,10 @@ type AddMessageRequest struct {
 	// them. A selected node that does not exist or that the caller cannot read contributes
 	// nothing; when nothing valid remains the turn searches nothing. `/search` answers 404
 	// for that; a chat turn is not failed, its search simply finds nothing.
-	// At most 200 ids may be sent in one request, counted across all keys, and every id must
-	// be a valid UUID. A key this schema does not list is refused with 400; the message names
-	// the key and lists the allowed ones. A value of the wrong type is refused with 400 too.
+	// At most 200 ids may be sent in one request, counted across the id lists above (`people`
+	// has its own limits and does not count), and every id in the lists above must be a valid UUID.
+	// A key this schema does not list is refused with 400; the message names the key and lists
+	// the allowed ones. A value of the wrong type is refused with 400 too.
 	//
 	// A selection that covers more than the configured number of nodes (50,000 by default),
 	// or that touches a source still being prepared for folder-level search, is refused:
@@ -177,16 +225,25 @@ type AddMessageRequest struct {
 	// whose `code` is `selection_too_large` or `selection_not_ready` and whose `message`
 	// says what to change. No model call is made for such a turn.
 	//
-	Filters *Filters `json:"filters,omitzero"`
-	// Rich filter state selected by the user, used for display and persistence only.
+	Filters optionalnullable.OptionalNullable[Filters] `json:"filters,omitzero"`
+	// Rich filter state selected by the user, for display and persistence. Of a request only
+	// `narrowed` reaches a search, beside `noSources`.
 	// This mirrors the active selection shown in the UI and is distinct from the
 	// machine-readable `filters` field used for retrieval scoping.
+	// On a saved user message it is what the request sent as `appliedFilters`, with its `recordIds` among `records`. When the
+	// request sent none, it holds the ids the turn was narrowed to in `filters`, without
+	// names, and it is absent when the request sent no `filters` either (in an agent chat:
+	// the agent's own knowledge). A list the request left out stays absent (in an agent
+	// chat: the agent's own sources of that kind, unless the scope selects record groups,
+	// folders or records: then a left-out `apps` or `kb` is none of that kind, and the
+	// lists sent are kept); an empty list stays empty (none of that kind). Its nodes may hold only `id`; such a node is accepted back on a later
+	// request.
 	//
-	AppliedFilters *AppliedFilters `json:"appliedFilters,omitzero"`
+	AppliedFilters *AppliedFiltersInput `json:"appliedFilters,omitzero"`
 	// Uploaded chat attachments for this follow-up turn (see
 	// `POST /conversations/attachments/upload`).
 	//
-	Attachments []ChatAttachmentRef `json:"attachments,omitzero"`
+	Attachments []ChatAttachmentRefInput `json:"attachments,omitzero"`
 	// Override the model for this specific message. When neither
 	// `modelKey` nor `modelName` is sent, the organization's default
 	// model answers and is saved in the message's `modelInfo`.
@@ -228,22 +285,74 @@ type AddMessageRequest struct {
 	// `true`. Omitting the whole object applies every default.
 	//
 	AgentCapabilities *AgentCapabilities `json:"agentCapabilities,omitzero"`
-	// Opt in to measurement frames on this stream: CUSTOM `retrieval_context` events naming the records and blocks that reached the model, and one CUSTOM `run_usage` event carrying the run's token totals and loop outcome. Identifiers only, never block text. Does not change the answer.
+	// Opt in to measurement frames on this stream: CUSTOM `retrieval_context` events naming the records and blocks that reached the model, and one CUSTOM `run_usage` event carrying the run's token totals and loop outcome. Identifiers only, never block text. Does not change the answer. Honoured only for an org admin or a service account, as their stored user record says; for anyone else, or when the role cannot be read in time, the flag is dropped and the turn is answered without the frames.
 	IncludeRetrievalContext *bool `default:"false" json:"includeRetrievalContext"`
 	// How long each search waits for the keyword (grep) match after its semantic results are in. `short` waits at most 5 seconds and keeps the keyword matches found by then, for callers that would rather answer sooner, such as agents calling chat over MCP. `full`, or leaving it out, waits for all of it. Deployments running `HIGH_ACCURACY_MODE` always wait in full.
 	KeywordSearchBudget *AddMessageRequestKeywordSearchBudget `json:"keywordSearchBudget,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedAfter *string `json:"createdAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	CreatedBefore *string `json:"createdBefore,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedAfter *string `json:"modifiedAfter,omitzero"`
+	// A date bound on the source's own date, held by the turn's knowledge search and exact record query (a request filter, not
+	// something the model chooses). `YYYY-MM-DD` (a day in UTC: an `...After` bound starts it, a `...Before`
+	// bound includes all of it), or an ISO 8601 datetime with a timezone offset such as `2025-01-15T08:00:00-07:00`
+	// or `2025-01-15T00:00:00Z`. A datetime without an offset, any other text, year 0000, an `...After` bound later
+	// than its `...Before` bound, and an `...After` bound in the future (more than 5 minutes after the server's
+	// clock, so `createdAfter` of tomorrow in UTC) are refused with 400 and the message `<field> cannot be in the
+	// future.` for the last. A `...Before` bound in the future is accepted. `createdAfter` / `createdBefore` bound when the source record was
+	// created; `modifiedAfter` / `modifiedBefore` bound when it last changed. The same values `POST /search` takes.
+	//
+	ModifiedBefore *string `json:"modifiedBefore,omitzero"`
+	// Experiment, for measuring retrieval on source code. `units` (the default, also when left out) searches every point an indexed code file has: one per function or class, plus the file's summary. `summary` searches a code file by its summary alone; the symbols inside it are not matched. Other records are searched the same either way, and what you may read does not change: the option only narrows the search. It applies to the semantic search, not to keyword (grep) or knowledge-graph results. In chat, `summary` runs the turn on the legacy chat loop, so it does not take the durable chat path; `units` and leaving it out route the turn as before. Until the code files already indexed have been prepared for it (a one-time job the indexing service runs after an upgrade), `summary` is refused rather than answered in part: `/search` and `/retrieve` and the non-streaming chat routes answer 422 with a message, and a chat stream ends with an error frame whose `code` is `code_vector_scope_not_ready`. Search without the option meanwhile. Text points of a code file written before block types were recorded are also left out of a `summary` search. Indexing the record again does not bring them back, because a block whose content is unchanged keeps its points: they come back only if that record's points are deleted before it is indexed again, or if the deployment keeps the old copy served while a re-index writes a new one (`INDEXING_KEEP_OLD_COPY`), which writes every point afresh.
+	CodeVectorScope *AddMessageRequestCodeVectorScope `json:"codeVectorScope,omitzero"`
 	// The person's answer to a tool approval card. The web app sends it with the query
 	// `Tool approval: allow` or `Tool approval: deny`, and the request carries on the turn that
 	// stopped on the card: the saved call runs (when allowed) and its result answers the call
 	// the model made, in the same reply. The call is the one saved server-side when the card was
-	// shown (answerable for 15 minutes, settled once, bound to the asking user and
+	// shown (answerable for 60 minutes, settled once, bound to the asking user and
 	// conversation); only its id and the answer travel here. A reply that answered a card
 	// can't be regenerated.
 	//
 	ToolApproval *ToolApprovalAnswer `json:"toolApproval,omitzero"`
-	// Client-generated identifier for this run. Send it here to enable
+	// Client-generated identifier for this turn. Send it here to enable
 	// `POST /conversations/{conversationId}/cancel {runId}` while the
 	// stream is still generating.
+	// It names the turn, not the run: when the durable harness serves
+	// the turn the server names the run itself (the `runId` in the
+	// stream's `conversation_created` and `RUN_STARTED` frames), and
+	// either id stops it. The same request sent again with the same
+	// `runId` is the same turn, not a second one: for an hour it is
+	// refused with `409`, unless the durable harness
+	// serves the turn. A request that was itself refused leaves its
+	// `runId` free. It is scoped to the
+	// caller: another user or org sending the same value gets a turn of
+	// its own and can stop nothing of yours.
 	//
 	RunID *string `json:"runId,omitzero"`
 	// How hard a reasoning model should think for this turn. Saved in
@@ -263,6 +372,13 @@ func (a *AddMessageRequest) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (a *AddMessageRequest) GetNoSources() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.NoSources
+}
+
 func (a *AddMessageRequest) GetQuery() string {
 	if a == nil {
 		return ""
@@ -270,21 +386,28 @@ func (a *AddMessageRequest) GetQuery() string {
 	return a.Query
 }
 
-func (a *AddMessageRequest) GetFilters() *Filters {
+func (a *AddMessageRequest) GetRecordIds() []string {
+	if a == nil {
+		return nil
+	}
+	return a.RecordIds
+}
+
+func (a *AddMessageRequest) GetFilters() optionalnullable.OptionalNullable[Filters] {
 	if a == nil {
 		return nil
 	}
 	return a.Filters
 }
 
-func (a *AddMessageRequest) GetAppliedFilters() *AppliedFilters {
+func (a *AddMessageRequest) GetAppliedFilters() *AppliedFiltersInput {
 	if a == nil {
 		return nil
 	}
 	return a.AppliedFilters
 }
 
-func (a *AddMessageRequest) GetAttachments() []ChatAttachmentRef {
+func (a *AddMessageRequest) GetAttachments() []ChatAttachmentRefInput {
 	if a == nil {
 		return nil
 	}
@@ -366,6 +489,41 @@ func (a *AddMessageRequest) GetKeywordSearchBudget() *AddMessageRequestKeywordSe
 		return nil
 	}
 	return a.KeywordSearchBudget
+}
+
+func (a *AddMessageRequest) GetCreatedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedAfter
+}
+
+func (a *AddMessageRequest) GetCreatedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.CreatedBefore
+}
+
+func (a *AddMessageRequest) GetModifiedAfter() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedAfter
+}
+
+func (a *AddMessageRequest) GetModifiedBefore() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ModifiedBefore
+}
+
+func (a *AddMessageRequest) GetCodeVectorScope() *AddMessageRequestCodeVectorScope {
+	if a == nil {
+		return nil
+	}
+	return a.CodeVectorScope
 }
 
 func (a *AddMessageRequest) GetToolApproval() *ToolApprovalAnswer {

@@ -3,9 +3,9 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"time"
 )
 
@@ -274,6 +274,8 @@ type UpdateConversationTitleConversation struct {
 	ConversationErrors []UpdateConversationTitleConversationError `json:"conversationErrors"`
 	// Free-form metadata attached to the conversation.
 	Metadata map[string]any `json:"metadata,omitzero"`
+	// The conversation's change counter; it goes up each time the conversation changes.
+	Rev *int64 `json:"rev,omitzero"`
 	// Unix timestamp of the last activity, stored as
 	// epoch milliseconds (server-side default `Date.now`).
 	//
@@ -412,6 +414,13 @@ func (u *UpdateConversationTitleConversation) GetMetadata() map[string]any {
 		return nil
 	}
 	return u.Metadata
+}
+
+func (u *UpdateConversationTitleConversation) GetRev() *int64 {
+	if u == nil {
+		return nil
+	}
+	return u.Rev
 }
 
 func (u *UpdateConversationTitleConversation) GetLastActivityAt() int64 {

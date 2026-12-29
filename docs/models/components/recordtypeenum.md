@@ -22,6 +22,8 @@ may use any of the connector-specific types below.
 - SHAREPOINT_DOCUMENT_LIBRARY: SharePoint document library
 - LINK: Web link / bookmark
 - PROJECT: Project entity (e.g. Jira project)
+- RELEASE: A release (Jira version, GitHub or GitLab milestone)
+- ITERATION: An iteration (Jira sprint, GitLab iteration, Linear cycle)
 - PULL_REQUEST: Source-control pull request
 - MEETING: Meeting record (e.g. Zoom)
 - PRODUCT: Product entity (CRM)
@@ -39,7 +41,7 @@ may use any of the connector-specific types below.
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.RecordTypeEnumFile
@@ -72,6 +74,8 @@ custom := components.RecordTypeEnum("custom_value")
 | `RecordTypeEnumSharepointDocumentLibrary` | SHAREPOINT_DOCUMENT_LIBRARY               |
 | `RecordTypeEnumLink`                      | LINK                                      |
 | `RecordTypeEnumProject`                   | PROJECT                                   |
+| `RecordTypeEnumRelease`                   | RELEASE                                   |
+| `RecordTypeEnumIteration`                 | ITERATION                                 |
 | `RecordTypeEnumPullRequest`               | PULL_REQUEST                              |
 | `RecordTypeEnumMeeting`                   | MEETING                                   |
 | `RecordTypeEnumProduct`                   | PRODUCT                                   |

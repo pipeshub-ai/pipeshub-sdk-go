@@ -8,7 +8,7 @@ When set, filters by `isShared`. Accepts exactly `true`, `false`,
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 )
 
 value := operations.GetArchivedConversationsSharedEnumTrue

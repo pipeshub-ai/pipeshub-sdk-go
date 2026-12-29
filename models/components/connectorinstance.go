@@ -5,15 +5,69 @@ package components
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
-// LastSyncOutcome - How the last sync run ended
+// ConnectorInstanceAccessLimit - Set when only some people may open the connector: CREATOR its creator,
+// ORG the members of its organization. A member is never listed a limited
+// connector its limit refuses; an admin sees every one with this field.
+type ConnectorInstanceAccessLimit string
+
+const (
+	ConnectorInstanceAccessLimitCreator ConnectorInstanceAccessLimit = "CREATOR"
+	ConnectorInstanceAccessLimitOrg     ConnectorInstanceAccessLimit = "ORG"
+)
+
+func (e ConnectorInstanceAccessLimit) ToPointer() *ConnectorInstanceAccessLimit {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *ConnectorInstanceAccessLimit) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "CREATOR", "ORG":
+			return true
+		}
+	}
+	return false
+}
+
+// RecordsWhenOff - What the connector's records do while it is off. `keep`: they stay searchable, with the
+// access they had when it went off. `hide`: an admin turning it off hides them at once;
+// credentials the source rejected keep them searchable for 24 hours, then hide them until
+// someone signs in again; a connector turned off only to save its configuration keeps them
+// searchable. Nothing is deleted either way. A new connector starts with `hide`; one created
+// before this setting existed reads as `keep`.
+type RecordsWhenOff string
+
+const (
+	RecordsWhenOffKeep RecordsWhenOff = "keep"
+	RecordsWhenOffHide RecordsWhenOff = "hide"
+)
+
+func (e RecordsWhenOff) ToPointer() *RecordsWhenOff {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *RecordsWhenOff) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "keep", "hide":
+			return true
+		}
+	}
+	return false
+}
+
+// LastSyncOutcome - How the last sync run ended. `partial`: the sync ran to the end, but could not read all of the source or could not remove what is gone there.
 type LastSyncOutcome string
 
 const (
 	LastSyncOutcomeSucceeded LastSyncOutcome = "succeeded"
+	LastSyncOutcomePartial   LastSyncOutcome = "partial"
 	LastSyncOutcomeFailed    LastSyncOutcome = "failed"
 	LastSyncOutcomeStopped   LastSyncOutcome = "stopped"
 	LastSyncOutcomeSkipped   LastSyncOutcome = "skipped"
@@ -27,7 +81,7 @@ func (e LastSyncOutcome) ToPointer() *LastSyncOutcome {
 func (e *LastSyncOutcome) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "succeeded", "failed", "stopped", "skipped":
+		case "succeeded", "partial", "failed", "stopped", "skipped":
 			return true
 		}
 	}
@@ -163,11 +217,10 @@ type ConnectorInstance struct {
 	// the type's `supportedAuthTypes`.
 	//
 	AuthType optionalnullable.OptionalNullable[string] `json:"authType,omitzero"`
-	// Scope determines visibility and access control for connectors:<br>
-	// <ul>
-	// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-	// <li><code>personal</code> - Private to the creating user only</li>
-	// </ul>
+	// Scope determines visibility and access control for connectors:
+	//
+	// - `team` - Available to all users in the organization (admin-only creation)
+	// - `personal` - Private to the creating user only
 	//
 	Scope *ConnectorScope `json:"scope,omitzero"`
 	// Sync is on
@@ -180,10 +233,25 @@ type ConnectorInstance struct {
 	IsAuthenticated *bool `json:"isAuthenticated,omitzero"`
 	// A sync or deletion holds the connector
 	IsLocked *bool `json:"isLocked,omitzero"`
+	// Set when only some people may open the connector: CREATOR its creator,
+	// ORG the members of its organization. A member is never listed a limited
+	// connector its limit refuses; an admin sees every one with this field.
+	//
+	AccessLimit optionalnullable.OptionalNullable[ConnectorInstanceAccessLimit] `json:"accessLimit,omitzero"`
+	// What the connector's records do while it is off. `keep`: they stay searchable, with the
+	// access they had when it went off. `hide`: an admin turning it off hides them at once;
+	// credentials the source rejected keep them searchable for 24 hours, then hide them until
+	// someone signs in again; a connector turned off only to save its configuration keeps them
+	// searchable. Nothing is deleted either way. A new connector starts with `hide`; one created
+	// before this setting existed reads as `keep`.
+	//
+	RecordsWhenOff *RecordsWhenOff `json:"recordsWhenOff,omitzero"`
 	// Lifecycle status, for example SYNCING or DELETING
 	Status          optionalnullable.OptionalNullable[string] `json:"status,omitzero"`
 	PendingFullSync *bool                                     `json:"pendingFullSync,omitzero"`
-	DesktopOnline   *bool                                     `json:"desktopOnline,omitzero"`
+	// Turned on, and its first sync has not finished yet.
+	AwaitingFirstSync *bool `json:"awaitingFirstSync,omitzero"`
+	DesktopOnline     *bool `json:"desktopOnline,omitzero"`
 	// Local FS only. The desktop device that owns this connector
 	OwnerDeviceID optionalnullable.OptionalNullable[string] `json:"ownerDeviceId,omitzero"`
 	// Local FS only. Display name of the desktop device that owns this connector
@@ -195,15 +263,15 @@ type ConnectorInstance struct {
 	CreatedAtTimestamp optionalnullable.OptionalNullable[int64] `json:"createdAtTimestamp,omitzero"`
 	// Epoch milliseconds
 	UpdatedAtTimestamp optionalnullable.OptionalNullable[int64] `json:"updatedAtTimestamp,omitzero"`
-	// Epoch ms when the last sync run started; absent before the first run
+	// Epoch ms when the last sync run started; absent before the first run. A pass that links newly added users to the connector moves it too, when it starts.
 	LastSyncStartedAtTimestamp optionalnullable.OptionalNullable[int64] `json:"lastSyncStartedAtTimestamp,omitzero"`
 	// Epoch ms when the last sync run ended, however it ended; absent until a run ends
 	LastSyncFinishedAtTimestamp optionalnullable.OptionalNullable[int64] `json:"lastSyncFinishedAtTimestamp,omitzero"`
-	// How the last sync run ended
+	// How the last sync run ended. `partial`: the sync ran to the end, but could not read all of the source or could not remove what is gone there.
 	LastSyncOutcome optionalnullable.OptionalNullable[LastSyncOutcome] `json:"lastSyncOutcome,omitzero"`
-	// What the last run did, in the connector's own terms. For a Web connector: pagesSaved (written this run), pagesStored (kept after it, which Maximum pages caps), pagesVisited, failed, failedByStatus, robotsSkipped, noindexSkipped, skippedMaxPages, deferred, pruned, sitemapUrls, stopReason (max_pages, time_limit, stalled, rate_limited or null) and resumed.
+	// What the last run did, in the connector's own terms. Any connector: stopReason start_not_recorded when the run did not start because its start could not be saved, and graph_busy when it failed because a write timed out, or kept colliding with other writers, past its retries. The write is the graph store's, except on PostgreSQL, where a timeout of another store on the same database (the key-value store) counts too. The next sync tries again. For a Web connector: pagesSaved (written this run), pagesStored (kept after it, which Maximum pages caps), pagesVisited, failed, failedByStatus, robotsSkipped, noindexSkipped, skippedMaxPages, deferred, pruned, sitemapUrls, stopReason (max_pages, time_limit, stalled, rate_limited or null) and resumed.
 	LastSyncSummary optionalnullable.OptionalNullable[map[string]any] `json:"lastSyncSummary,omitzero"`
-	// What the connector's admin has to do, shown as an action-needed badge on the instance card. Written by the connector at the end of each sync and when its auth settings are saved; empty when nothing is needed.
+	// What the connector's admin has to do, shown as an action-needed badge on the instance card. Written by the connector at the end of each sync and when its auth settings are saved; empty when nothing is needed. Also holds access_limit_kept while accessLimit is set and the last full sync could not lift it, or access_limit_held when it could not because it kept access it could not confirm; its params then count the groups, places and items.
 	ActionItems []ActionItem `json:"actionItems,omitzero"`
 	// Configuration form for a connector type: the auth fields per auth type, the sync strategies and settings, and the sync and indexing filters.
 	Config *ConnectorSchema `json:"config,omitzero"`
@@ -374,6 +442,20 @@ func (c *ConnectorInstance) GetIsLocked() *bool {
 	return c.IsLocked
 }
 
+func (c *ConnectorInstance) GetAccessLimit() optionalnullable.OptionalNullable[ConnectorInstanceAccessLimit] {
+	if c == nil {
+		return nil
+	}
+	return c.AccessLimit
+}
+
+func (c *ConnectorInstance) GetRecordsWhenOff() *RecordsWhenOff {
+	if c == nil {
+		return nil
+	}
+	return c.RecordsWhenOff
+}
+
 func (c *ConnectorInstance) GetStatus() optionalnullable.OptionalNullable[string] {
 	if c == nil {
 		return nil
@@ -386,6 +468,13 @@ func (c *ConnectorInstance) GetPendingFullSync() *bool {
 		return nil
 	}
 	return c.PendingFullSync
+}
+
+func (c *ConnectorInstance) GetAwaitingFirstSync() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.AwaitingFirstSync
 }
 
 func (c *ConnectorInstance) GetDesktopOnline() *bool {

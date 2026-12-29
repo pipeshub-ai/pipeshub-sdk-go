@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 	"time"
 )
 
@@ -33,7 +33,10 @@ type AdminPatListItem struct {
 	// token's by its owner. Search, chat, agent chat and every record read by
 	// id stay inside it, and inside the connecting user's own permissions.
 	// Omit it for everything the user can see. Sent, it must name at least one id and at
-	// most 50 in all, since it is signed into every token the app gets.
+	// most 50 in all, since it is signed into every token the app gets. A
+	// personal access token's owner can change its limit later with
+	// `PATCH /personal-access-tokens/{tokenId}`; the stored limit, not the
+	// signed one, is then what the token can reach.
 	//
 	KnowledgeLimit *KnowledgeLimit `json:"knowledgeLimit,omitzero"`
 	// ID of the user who created this token
@@ -50,6 +53,11 @@ type AdminPatListItem struct {
 	// visible here so an admin can audit/clean them up.
 	//
 	OwnerDeleted bool `json:"ownerDeleted"`
+	// True for a token that stopped authenticating when its owner was
+	// removed from the org. It is listed until it expires or an
+	// admin revokes it here. Every other listed token is `false`.
+	//
+	IsRevoked bool `json:"isRevoked"`
 }
 
 func (a AdminPatListItem) MarshalJSON() ([]byte, error) {
@@ -138,4 +146,11 @@ func (a *AdminPatListItem) GetOwnerDeleted() bool {
 		return false
 	}
 	return a.OwnerDeleted
+}
+
+func (a *AdminPatListItem) GetIsRevoked() bool {
+	if a == nil {
+		return false
+	}
+	return a.IsRevoked
 }

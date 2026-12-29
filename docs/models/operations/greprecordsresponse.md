@@ -1,0 +1,9 @@
+# GrepRecordsResponse
+
+
+## Fields
+
+| Field                                                                                                          | Type                                                                                                           | Required                                                                                                       | Description                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `HTTPMeta`                                                                                                     | [components.HTTPMetadata](../../models/components/httpmetadata.md)                                             | :heavy_check_mark:                                                                                             | N/A                                                                                                            |
+| `GrepResponse`                                                                                                 | [*components.GrepResponse](../../models/components/grepresponse.md)                                            | :heavy_minus_sign:                                                                                             | Matching records with their matching lines. An empty `records` list means nothing the caller can read matched. |

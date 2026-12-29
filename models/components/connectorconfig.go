@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type ConnectorConfig struct {
@@ -17,11 +17,10 @@ type ConnectorConfig struct {
 	AppGroup *string `json:"appGroup,omitzero"`
 	// Authentication method chosen when the instance was created
 	AuthType optionalnullable.OptionalNullable[string] `json:"authType,omitzero"`
-	// Scope determines visibility and access control for connectors:<br>
-	// <ul>
-	// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-	// <li><code>personal</code> - Private to the creating user only</li>
-	// </ul>
+	// Scope determines visibility and access control for connectors:
+	//
+	// - `team` - Available to all users in the organization (admin-only creation)
+	// - `personal` - Private to the creating user only
 	//
 	Scope *ConnectorScope `json:"scope,omitzero"`
 	// User ID who created this instance

@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // OptionSourceType - `dynamic` options come from GET /connectors/{connectorId}/filters/{filterKey}/options
@@ -31,6 +31,29 @@ func (e *OptionSourceType) IsExact() bool {
 	return false
 }
 
+// PathStyle - Folder path fields only. `windows` (file shares): `\` and `/` both separate folders and names match whatever their case. `posix` (object stores): names are matched as stored. Absent on other fields.
+type PathStyle string
+
+const (
+	PathStylePosix   PathStyle = "posix"
+	PathStyleWindows PathStyle = "windows"
+)
+
+func (e PathStyle) ToPointer() *PathStyle {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *PathStyle) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "posix", "windows":
+			return true
+		}
+	}
+	return false
+}
+
 type ConnectorFilterField struct {
 	// Filter key: the key in `filters.<sync|indexing>.values`
 	Name                      *string                                   `json:"name,omitzero"`
@@ -47,6 +70,10 @@ type ConnectorFilterField struct {
 	// `dynamic` options come from GET /connectors/{connectorId}/filters/{filterKey}/options
 	OptionSourceType *OptionSourceType `json:"optionSourceType,omitzero"`
 	Options          []any             `json:"options,omitzero"`
+	// Folder path fields only. `windows` (file shares): `\` and `/` both separate folders and names match whatever their case. `posix` (object stores): names are matched as stored. Absent on other fields.
+	PathStyle *PathStyle `json:"pathStyle,omitzero"`
+	// Folder path fields only. Present and true when the connector reads `*`, `?` and `**` in folder values. Absent otherwise.
+	FolderWildcards *bool `json:"folderWildcards,omitzero"`
 }
 
 func (c ConnectorFilterField) MarshalJSON() ([]byte, error) {
@@ -149,4 +176,18 @@ func (c *ConnectorFilterField) GetOptions() []any {
 		return nil
 	}
 	return c.Options
+}
+
+func (c *ConnectorFilterField) GetPathStyle() *PathStyle {
+	if c == nil {
+		return nil
+	}
+	return c.PathStyle
+}
+
+func (c *ConnectorFilterField) GetFolderWildcards() *bool {
+	if c == nil {
+		return nil
+	}
+	return c.FolderWildcards
 }

@@ -1,0 +1,9 @@
+# UpdatePersonalAccessTokenKnowledgeLimitResponse
+
+
+## Fields
+
+| Field                                                                                                     | Type                                                                                                      | Required                                                                                                  | Description                                                                                               |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `HTTPMeta`                                                                                                | [components.HTTPMetadata](../../models/components/httpmetadata.md)                                        | :heavy_check_mark:                                                                                        | N/A                                                                                                       |
+| `UpdatePatKnowledgeLimitResponse`                                                                         | [*components.UpdatePatKnowledgeLimitResponse](../../models/components/updatepatknowledgelimitresponse.md) | :heavy_minus_sign:                                                                                        | The token, with its new limit (`knowledgeLimit` absent means everything its owner can see)                |

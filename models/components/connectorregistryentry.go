@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // ConnectorRegistryEntry - A connector type the org can add.
@@ -36,11 +36,10 @@ type ConnectorRegistryEntry struct {
 	PersonalConnectorType optionalnullable.OptionalNullable[string] `json:"personalConnectorType,omitzero"`
 	// Guidance shown before setup
 	ConnectorInfo optionalnullable.OptionalNullable[string] `json:"connectorInfo,omitzero"`
-	// Scope determines visibility and access control for connectors:<br>
-	// <ul>
-	// <li><code>team</code> - Available to all users in the organization (admin-only creation)</li>
-	// <li><code>personal</code> - Private to the creating user only</li>
-	// </ul>
+	// Scope determines visibility and access control for connectors:
+	//
+	// - `team` - Available to all users in the organization (admin-only creation)
+	// - `personal` - Private to the creating user only
 	//
 	Scope *ConnectorScope `json:"scope,omitzero"`
 }

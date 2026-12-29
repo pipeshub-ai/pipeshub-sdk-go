@@ -3,9 +3,34 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 )
+
+type StreamChatRequest struct {
+	// Names this turn so a client can send it again without a second run:
+	// a turn the durable agent harness admitted under the same key streams
+	// that run again. Without it, the body's `runId` names the turn.
+	// 1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.
+	//
+	IdempotencyKey *string `header:"style=simple,explode=false,name=Idempotency-Key"`
+	// Request payload
+	Body components.ConversationStreamRequest `request:"mediaType=application/json"`
+}
+
+func (s *StreamChatRequest) GetIdempotencyKey() *string {
+	if s == nil {
+		return nil
+	}
+	return s.IdempotencyKey
+}
+
+func (s *StreamChatRequest) GetBody() components.ConversationStreamRequest {
+	if s == nil {
+		return components.ConversationStreamRequest{}
+	}
+	return s.Body
+}
 
 type StreamChatResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`

@@ -14,8 +14,8 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 )
 
 func MarshalJSON(v interface{}, tag reflect.StructTag, topLevel bool) ([]byte, error) {

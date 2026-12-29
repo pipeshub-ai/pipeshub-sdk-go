@@ -11,15 +11,16 @@ OAuth 2.0 authorization flow for connectors requiring user consent
 
 ## GetOAuthAuthorizationURL
 
-Start the OAuth sign-in for a connector instance.<br><br>
-<b>Flow:</b><br>
-<ol>
-<li>Call this endpoint to get <code>authorizationUrl</code> and <code>state</code></li>
-<li>A person opens the URL and gives consent at the provider</li>
-<li>The provider redirects to <code>{baseUrl}/{redirectUri}</code> with <code>code</code> and <code>state</code></li>
-<li>Pass both to <code>GET /connectors/oauth/callback</code> with a bearer token</li>
-</ol>
-The redirect URI is fixed when the connector is created (its <code>baseUrl</code>) and must be
+Start the OAuth sign-in for a connector instance.
+
+**Flow:**
+
+1. Call this endpoint to get `authorizationUrl` and `state`
+2. A person opens the URL and gives consent at the provider
+3. The provider redirects to `{baseUrl}/{redirectUri}` with `code` and `state`
+4. Pass both to `GET /connectors/oauth/callback` with a bearer token
+
+The redirect URI is fixed when the connector is created (its `baseUrl`) and must be
 registered with the provider.
 
 
@@ -32,8 +33,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -74,17 +75,19 @@ func main() {
 | Error Type              | Status Code             | Content Type            |
 | ----------------------- | ----------------------- | ----------------------- |
 | apierrors.ErrorResponse | 400, 401, 403, 404      | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
+| apierrors.ErrorResponse | 500, 503                | application/json        |
 | apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
 
 ## HandleOAuthCallback
 
-Finish the OAuth sign-in: exchange the provider's <code>code</code> for tokens and store
-them. Call it with the <code>code</code> and <code>state</code> the provider sent to the redirect URI,
-as the connector's creator or an admin.<br><br>
-<b>Result:</b><br>
-Always JSON. <code>success</code> is true when the connector is signed in; otherwise
-<code>error</code> and <code>errorMessage</code> say why. Provider tokens are never returned.
+Finish the OAuth sign-in: exchange the provider's `code` for tokens and store
+them. Call it with the `code` and `state` the provider sent to the redirect URI,
+as the connector's creator or an admin.
+
+**Result:**
+
+Always JSON. `success` is true when the connector is signed in; otherwise
+`error` and `errorMessage` say why. Provider tokens are never returned.
 
 
 ### Example Usage
@@ -96,8 +99,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -137,8 +140,10 @@ func main() {
 
 ### Errors
 
-| Error Type              | Status Code             | Content Type            |
-| ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403           | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
-| apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
+| Error Type                              | Status Code                             | Content Type                            |
+| --------------------------------------- | --------------------------------------- | --------------------------------------- |
+| apierrors.HandleOAuthCallbackBadRequest | 400                                     | application/json                        |
+| apierrors.ErrorResponse                 | 401, 403                                | application/json                        |
+| apierrors.ErrorResponse                 | 500                                     | application/json                        |
+| apierrors.ServiceUnavailable            | 503                                     | application/json                        |
+| apierrors.APIError                      | 4XX, 5XX                                | \*/\*                                   |

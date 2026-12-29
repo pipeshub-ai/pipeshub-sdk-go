@@ -8,7 +8,7 @@ explicit share grant is attached to the serialized row.
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.AgentConversationListItemAccessLevelRead

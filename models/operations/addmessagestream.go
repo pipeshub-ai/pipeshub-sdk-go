@@ -3,17 +3,30 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 )
 
 type AddMessageStreamRequest struct {
+	// Names this turn so a client can send it again without a second run:
+	// a turn the durable agent harness admitted under the same key streams
+	// that run again. Without it, the body's `runId` names the turn.
+	// 1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.
+	//
+	IdempotencyKey *string `header:"style=simple,explode=false,name=Idempotency-Key"`
 	// Identifier of the conversation to append the message to. The
 	// conversation must belong to the caller and must not be deleted.
 	//
 	ConversationID string `pathParam:"style=simple,explode=false,name=conversationId"`
 	// Request payload
 	Body components.ConversationMessageStreamRequest `request:"mediaType=application/json"`
+}
+
+func (a *AddMessageStreamRequest) GetIdempotencyKey() *string {
+	if a == nil {
+		return nil
+	}
+	return a.IdempotencyKey
 }
 
 func (a *AddMessageStreamRequest) GetConversationID() string {
@@ -35,14 +48,6 @@ type AddMessageStreamResponse struct {
 	// SSE stream established. The body is a sequence of
 	// `text/event-stream` frames using the event vocabulary described
 	// on the schema below.
-	//
-	// The conversation is looked up only after the stream is open, so
-	// a conversation that does not exist, is deleted, belongs to
-	// another user or is an agent conversation is not answered `404`:
-	// the stream is `200` and carries a `CUSTOM` `conversation_created`
-	// frame echoing the path's `conversationId`, then a single
-	// `RUN_ERROR` with `message: "Conversation not found"` and
-	// `code: "internal_error"`.
 	//
 	ConversationMessageStreamSSEEvent *stream.EventStream[components.ConversationMessageStreamSSEEvent]
 }

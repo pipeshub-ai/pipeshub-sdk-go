@@ -3,8 +3,8 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type GetAllKnowledgeBaseResponseSchemaUserRole string
@@ -105,8 +105,15 @@ type GetAllKnowledgeBaseResponseSchemaKnowledgeBase struct {
 	// refused with 409). `IDLE`, `QUEUED`, `SYNCING` or `FULL_SYNCING` otherwise, or null on a
 	// knowledge base that has not been processed yet.
 	//
-	Status  optionalnullable.OptionalNullable[GetAllKnowledgeBaseResponseSchemaStatus] `json:"status,omitzero"`
-	Folders []GetAllKnowledgeBaseResponseSchemaFolder                                  `json:"folders"`
+	Status optionalnullable.OptionalNullable[GetAllKnowledgeBaseResponseSchemaStatus] `json:"status,omitzero"`
+	// The knowledge base's folders, at most 100, the first by id. When `foldersTruncated` is true
+	// it has more; browse the knowledge base to page through them all.
+	//
+	Folders []GetAllKnowledgeBaseResponseSchemaFolder `json:"folders"`
+	// True when the knowledge base has more than the 100 folders `folders` holds. Servers that do not
+	// cap the list leave it out.
+	//
+	FoldersTruncated *bool `json:"foldersTruncated,omitzero"`
 }
 
 func (g *GetAllKnowledgeBaseResponseSchemaKnowledgeBase) GetID() string {
@@ -170,6 +177,13 @@ func (g *GetAllKnowledgeBaseResponseSchemaKnowledgeBase) GetFolders() []GetAllKn
 		return []GetAllKnowledgeBaseResponseSchemaFolder{}
 	}
 	return g.Folders
+}
+
+func (g *GetAllKnowledgeBaseResponseSchemaKnowledgeBase) GetFoldersTruncated() *bool {
+	if g == nil {
+		return nil
+	}
+	return g.FoldersTruncated
 }
 
 type GetAllKnowledgeBaseResponseSchemaPagination struct {

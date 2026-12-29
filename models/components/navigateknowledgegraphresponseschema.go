@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 // NavigateKnowledgeGraphResponseSchemaCurrent - The node that was opened. Null at the root listing.
@@ -56,17 +56,24 @@ func (n *NavigateKnowledgeGraphResponseSchemaCurrent) GetIsRecord() bool {
 
 // NavigateKnowledgeGraphResponseSchemaPagination - Pagination envelope for a navigate listing.
 type NavigateKnowledgeGraphResponseSchemaPagination struct {
-	Page  int64 `json:"page"`
-	Limit int64 `json:"limit"`
-	// Total children of the current node, ignoring pagination.
-	Total   int64 `json:"total"`
-	HasNext bool  `json:"has_next"`
-	HasPrev bool  `json:"has_prev"`
+	// The page number asked for. Null on a page reached by `cursor`: such a page has a position (`start_index`), not a number.
+	Page  *int64 `json:"page"`
+	Limit int64  `json:"limit"`
+	// 1-based position of the page's first row in the listing. Null when the listing does not report it.
+	StartIndex optionalnullable.OptionalNullable[int64] `json:"start_index,omitzero"`
+	// Total children of the current node, ignoring pagination. A lower bound when `total_capped` is `true`.
+	Total int64 `json:"total"`
+	// `true` when the listing stopped counting at a cap, so `total` is a lower bound and more children exist. Page with `has_next` and `next_cursor`, not with the total.
+	TotalCapped *bool `json:"total_capped,omitzero"`
+	HasNext     bool  `json:"has_next"`
+	HasPrev     bool  `json:"has_prev"`
+	// Pass as `cursor` to get the next page. Null on the last page, and for a root that lists the items a connection's limit names, which pages by `page` only.
+	NextCursor optionalnullable.OptionalNullable[string] `json:"next_cursor,omitzero"`
 }
 
-func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetPage() int64 {
+func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetPage() *int64 {
 	if n == nil {
-		return 0
+		return nil
 	}
 	return n.Page
 }
@@ -78,11 +85,25 @@ func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetLimit() int64 {
 	return n.Limit
 }
 
+func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetStartIndex() optionalnullable.OptionalNullable[int64] {
+	if n == nil {
+		return nil
+	}
+	return n.StartIndex
+}
+
 func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetTotal() int64 {
 	if n == nil {
 		return 0
 	}
 	return n.Total
+}
+
+func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetTotalCapped() *bool {
+	if n == nil {
+		return nil
+	}
+	return n.TotalCapped
 }
 
 func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetHasNext() bool {
@@ -99,6 +120,13 @@ func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetHasPrev() bool {
 	return n.HasPrev
 }
 
+func (n *NavigateKnowledgeGraphResponseSchemaPagination) GetNextCursor() optionalnullable.OptionalNullable[string] {
+	if n == nil {
+		return nil
+	}
+	return n.NextCursor
+}
+
 // NavigateKnowledgeGraphResponseSchema - Response returned by GET /connectors/navigate.
 //
 // Field names are snake_case, matching the knowledge graph's internal
@@ -112,7 +140,7 @@ type NavigateKnowledgeGraphResponseSchema struct {
 	Breadcrumbs []KnowledgeGraphNodeRefSchema `json:"breadcrumbs"`
 	// The current node's children for this page. With `depth` > 1 this is a flat list of all descendants up to that depth, each row carrying its own `level`.
 	Rows []KnowledgeGraphNodeRowSchema `json:"rows"`
-	// Cross-referenced records (non-containment edges), e.g. the Confluence page linked from a Jira ticket. Page 1 only.
+	// Cross-referenced records (non-containment edges), e.g. the Confluence page linked from a Jira ticket. For a mail, first the mails before and after it in its email thread, oldest first (up to 5 each way). Page 1 only.
 	Related        []KnowledgeGraphNodeRowSchema                   `json:"related"`
 	Pagination     *NavigateKnowledgeGraphResponseSchemaPagination `json:"pagination"`
 	WebURL         *string                                         `json:"web_url"`

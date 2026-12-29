@@ -5,8 +5,9 @@ package components
 import (
 	"encoding/json"
 	"errors"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 	"time"
 )
 
@@ -419,11 +420,46 @@ func (a *AgentConversationDetailMessageMetadata) GetAiTransactionID() *string {
 	return a.AiTransactionID
 }
 
+// AgentConversationDetailMessageTruncatedBy - Set on an answer whose run was cut short (BUDGETEND) and answered from what it had gathered:
+// the spending limit (`budget`), the turn limit (`turns`) or the working time (`time`) ran out,
+// its steps repeated without progress (`stall`), a model provider stayed unavailable
+// (`provider`), the coding engine ended on an error of its own (`engine_error`), or a model
+// request was blocked because it looked like it carried a secret (`secret_blocked`). The web
+// app and the Slack bot show a notice with the answer.
+type AgentConversationDetailMessageTruncatedBy string
+
+const (
+	AgentConversationDetailMessageTruncatedByBudget        AgentConversationDetailMessageTruncatedBy = "budget"
+	AgentConversationDetailMessageTruncatedByTurns         AgentConversationDetailMessageTruncatedBy = "turns"
+	AgentConversationDetailMessageTruncatedByTime          AgentConversationDetailMessageTruncatedBy = "time"
+	AgentConversationDetailMessageTruncatedByStall         AgentConversationDetailMessageTruncatedBy = "stall"
+	AgentConversationDetailMessageTruncatedByProvider      AgentConversationDetailMessageTruncatedBy = "provider"
+	AgentConversationDetailMessageTruncatedByEngineError   AgentConversationDetailMessageTruncatedBy = "engine_error"
+	AgentConversationDetailMessageTruncatedBySecretBlocked AgentConversationDetailMessageTruncatedBy = "secret_blocked"
+)
+
+func (e AgentConversationDetailMessageTruncatedBy) ToPointer() *AgentConversationDetailMessageTruncatedBy {
+	return &e
+}
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *AgentConversationDetailMessageTruncatedBy) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "budget", "turns", "time", "stall", "provider", "engine_error", "secret_blocked":
+			return true
+		}
+	}
+	return false
+}
+
 // AgentConversationDetailMessage - Message shape returned by `GET /agents/{agentKey}/conversations/{conversationId}`.
 // The response spreads the stored message document and replaces
 // `citations` with populated citation objects.
 type AgentConversationDetailMessage struct {
-	ID            *string                                       `json:"_id,omitzero"`
+	ID *string `json:"_id,omitzero"`
+	// Version of the stored message shape.
+	SchemaVersion *int64                                        `json:"schemaVersion,omitzero"`
 	MessageType   *AgentConversationDetailMessageMessageType    `json:"messageType,omitzero"`
 	Content       *string                                       `json:"content,omitzero"`
 	ContentFormat *AgentConversationDetailMessageContentFormat  `json:"contentFormat,omitzero"`
@@ -433,9 +469,17 @@ type AgentConversationDetailMessage struct {
 	//
 	// This field is now optional and nullable; it was previously always present and non-nullable. Treat a missing or `null` value as "no confidence reported" and guard before using it. Change effective in SDK v1.3.0 (v1.2.0 and earlier always populated it).
 	//
-	Confidence        optionalnullable.OptionalNullable[Confidence] `json:"confidence,omitzero"`
-	FollowUpQuestions []FollowUpQuestion                            `json:"followUpQuestions,omitzero"`
-	Feedback          []MessageFeedback                             `json:"feedback,omitzero"`
+	Confidence optionalnullable.OptionalNullable[Confidence] `json:"confidence,omitzero"`
+	// Present only on a `bot_response` that used a record since deleted (it cited or read it): the answer
+	// was removed whole. Its `content`, text parts, reasoning, follow-up questions and references are
+	// empty, and any citation left names only the deleted record. The question it answered is unchanged;
+	// ask it again to answer from the sources there are now. Where the answer is also withheld from the
+	// reader, it comes with `answerHidden` (reason `deleted`) and `content` is that notice.
+	//
+	//lint:ignore U1000 accessed via reflection for JSON marshaling
+	sourceRemoved     *bool              `const:"true" json:"sourceRemoved,omitzero"`
+	FollowUpQuestions []FollowUpQuestion `json:"followUpQuestions,omitzero"`
+	Feedback          []MessageFeedback  `json:"feedback,omitzero"`
 	// Reference identifiers surfaced from tool responses, used to scope
 	// follow-up queries.
 	//
@@ -450,16 +494,94 @@ type AgentConversationDetailMessage struct {
 	Reasoning []MessageReasoningTurn `json:"reasoning,omitzero"`
 	// Ordered agent-activity transcript for this turn.
 	Parts []MessagePart `json:"parts,omitzero"`
+	// The durable run that wrote this answer, always a run of this
+	// conversation; absent on copied messages.
+	//
+	RunID *string `json:"runId,omitzero"`
+	// Copied from another conversation by a fork: its saved steps are
+	// kept, but it names none of the original's runs.
+	//
+	Copied *bool `json:"copied,omitzero"`
+	// On a question: the caller's own user id, when they asked it. Absent on
+	// another person's question.
+	//
+	AuthorUserID *string `json:"authorUserId,omitzero"`
+	// On an answer, error or tool turn: the caller's own user id, when they
+	// asked for it. Absent on a turn another person asked for.
+	//
+	RequestedBy *string `json:"requestedBy,omitzero"`
+	// The `_id` of the question this turn answers.
+	InReplyTo *string `json:"inReplyTo,omitzero"`
+	// Opaque version of an answer's or error's stored text. It changes when
+	// the text does; compare it for equality only.
+	//
+	LabelVer *string `json:"labelVer,omitzero"`
+	// Present on an assistant message whose answer is withheld from the reader,
+	// and on the `tool_call` rows of that answer's turn.
+	// An answer is shown only while its reader can read every record it used
+	// (citations, attachments, reference data, applied filters). If any one is
+	// out of reach, the whole answer is replaced: `content` carries a short
+	// notice, and citations, attachments, reference data, follow-up questions,
+	// reasoning, tools and parts are empty. The user's own question is kept.
+	// Ask the question again to get an answer built from what the reader can
+	// read now.
+	//
+	// A token limited to some knowledge is held closer: an answer it did not
+	// ask for with that same limit is judged by every record its run read,
+	// cited or not, and one that names no source is withheld.
+	//
+	AnswerHidden *HiddenAnswer `json:"answerHidden,omitzero"`
+	// On another person's answer: true when its reasoning, tool steps or
+	// tool results were left out of this view. Only its asker sees them.
+	// Absent when there were none, and on the asker's own answers.
+	//
+	ActivityWithheld *bool `json:"activityWithheld,omitzero"`
+	// Tools the agent has that the requester could not use on this turn
+	// (not set up, not signed in, or removed) and the answer needed: its
+	// run called their stubs. Absent when there were none.
+	//
+	UnavailableTools []UnavailableTool `json:"unavailableTools,omitzero"`
 	// AI model configuration recorded against a conversation or message.
 	ModelInfo *ConversationModelInfo `json:"modelInfo,omitzero"`
-	// Rich filter state selected by the user, used for display and persistence only.
+	// Rich filter state selected by the user, for display and persistence. Of a request only
+	// `narrowed` reaches a search, beside `noSources`.
 	// This mirrors the active selection shown in the UI and is distinct from the
 	// machine-readable `filters` field used for retrieval scoping.
+	// On a saved user message it is what the request sent as `appliedFilters`, with its `recordIds` among `records`. When the
+	// request sent none, it holds the ids the turn was narrowed to in `filters`, without
+	// names, and it is absent when the request sent no `filters` either (in an agent chat:
+	// the agent's own knowledge). A list the request left out stays absent (in an agent
+	// chat: the agent's own sources of that kind, unless the scope selects record groups,
+	// folders or records: then a left-out `apps` or `kb` is none of that kind, and the
+	// lists sent are kept); an empty list stays empty (none of that kind). Its nodes may hold only `id`; such a node is accepted back on a later
+	// request.
 	//
 	AppliedFilters *AppliedFilters                         `json:"appliedFilters,omitzero"`
 	Metadata       *AgentConversationDetailMessageMetadata `json:"metadata,omitzero"`
 	CreatedAt      *time.Time                              `json:"createdAt,omitzero"`
 	UpdatedAt      *time.Time                              `json:"updatedAt,omitzero"`
+	// Present only on an `error` message: the machine code of why the answer failed. When the AI service refused with a code (an upper-case code such as `AI_MODE_AGENTS_OFF` or `AI_MODE_PLACEMENT_REFUSED`), the same request gets the same refusal, so clients should not offer to try again; `content` says what to do instead.
+	//
+	// A model call that failed has a lower-case code, among them:
+	// - `model_timeout` / `model_timeout_cpu`: the model did not start answering in time.
+	// - `answer_cut_off` / `answer_cut_off_cpu`: the model stopped mid-answer. `content` is the part it had written, not an error sentence; show it as cut off, never as a complete answer. The conversation's `failReason` holds a fixed sentence, never this text.
+	// - `model_busy` / `model_busy_cpu`: every slot of the local model stayed busy past the call's time limit.
+	// - `model_unreachable`: the connection to the model's server never opened.
+	// The `_cpu` forms are the same failures in the Private CPU mode, which is meant for evaluation; their wording points at a GPU deployment. Trying again can help with any of these.
+	//
+	ErrorCode *string `json:"errorCode,omitzero"`
+	// Set on an answer whose run was cut short (BUDGETEND) and answered from what it had gathered:
+	// the spending limit (`budget`), the turn limit (`turns`) or the working time (`time`) ran out,
+	// its steps repeated without progress (`stall`), a model provider stayed unavailable
+	// (`provider`), the coding engine ended on an error of its own (`engine_error`), or a model
+	// request was blocked because it looked like it carried a secret (`secret_blocked`). The web
+	// app and the Slack bot show a notice with the answer.
+	//
+	TruncatedBy *AgentConversationDetailMessageTruncatedBy `json:"truncatedBy,omitzero"`
+	// How the run that wrote this answer ended. Set on an answer from a durable run; absent on
+	// older answers.
+	//
+	RunOutcome *RunOutcome `json:"runOutcome,omitzero"`
 }
 
 func (a AgentConversationDetailMessage) MarshalJSON() ([]byte, error) {
@@ -478,6 +600,13 @@ func (a *AgentConversationDetailMessage) GetID() *string {
 		return nil
 	}
 	return a.ID
+}
+
+func (a *AgentConversationDetailMessage) GetSchemaVersion() *int64 {
+	if a == nil {
+		return nil
+	}
+	return a.SchemaVersion
 }
 
 func (a *AgentConversationDetailMessage) GetMessageType() *AgentConversationDetailMessageMessageType {
@@ -513,6 +642,10 @@ func (a *AgentConversationDetailMessage) GetConfidence() optionalnullable.Option
 		return nil
 	}
 	return a.Confidence
+}
+
+func (a *AgentConversationDetailMessage) GetSourceRemoved() *bool {
+	return types.Pointer(true)
 }
 
 func (a *AgentConversationDetailMessage) GetFollowUpQuestions() []FollowUpQuestion {
@@ -564,6 +697,69 @@ func (a *AgentConversationDetailMessage) GetParts() []MessagePart {
 	return a.Parts
 }
 
+func (a *AgentConversationDetailMessage) GetRunID() *string {
+	if a == nil {
+		return nil
+	}
+	return a.RunID
+}
+
+func (a *AgentConversationDetailMessage) GetCopied() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.Copied
+}
+
+func (a *AgentConversationDetailMessage) GetAuthorUserID() *string {
+	if a == nil {
+		return nil
+	}
+	return a.AuthorUserID
+}
+
+func (a *AgentConversationDetailMessage) GetRequestedBy() *string {
+	if a == nil {
+		return nil
+	}
+	return a.RequestedBy
+}
+
+func (a *AgentConversationDetailMessage) GetInReplyTo() *string {
+	if a == nil {
+		return nil
+	}
+	return a.InReplyTo
+}
+
+func (a *AgentConversationDetailMessage) GetLabelVer() *string {
+	if a == nil {
+		return nil
+	}
+	return a.LabelVer
+}
+
+func (a *AgentConversationDetailMessage) GetAnswerHidden() *HiddenAnswer {
+	if a == nil {
+		return nil
+	}
+	return a.AnswerHidden
+}
+
+func (a *AgentConversationDetailMessage) GetActivityWithheld() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.ActivityWithheld
+}
+
+func (a *AgentConversationDetailMessage) GetUnavailableTools() []UnavailableTool {
+	if a == nil {
+		return nil
+	}
+	return a.UnavailableTools
+}
+
 func (a *AgentConversationDetailMessage) GetModelInfo() *ConversationModelInfo {
 	if a == nil {
 		return nil
@@ -597,4 +793,25 @@ func (a *AgentConversationDetailMessage) GetUpdatedAt() *time.Time {
 		return nil
 	}
 	return a.UpdatedAt
+}
+
+func (a *AgentConversationDetailMessage) GetErrorCode() *string {
+	if a == nil {
+		return nil
+	}
+	return a.ErrorCode
+}
+
+func (a *AgentConversationDetailMessage) GetTruncatedBy() *AgentConversationDetailMessageTruncatedBy {
+	if a == nil {
+		return nil
+	}
+	return a.TruncatedBy
+}
+
+func (a *AgentConversationDetailMessage) GetRunOutcome() *RunOutcome {
+	if a == nil {
+		return nil
+	}
+	return a.RunOutcome
 }

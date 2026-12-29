@@ -7,6 +7,10 @@ package hooks
 // Supports authorization_code (with PKCE) and client_credentials flows.
 // OAuth tokens are Bearer JWTs — use the same Authorization header as regular tokens.
 // For **client_credentials**, machine JWTs may use `userId === client_id`; the Node gateway resolves the application's token identity — the service account it is pointed at, or its creator for an application registered before that was required — see **OAuth Provider** tag.
+//
+// A `401` refuses the token: get a new one. A `5xx` while PipesHub checks
+// the token (`500`, `503` with `Retry-After` when the store sends it,
+// `504`) is not a refusal: keep the token and retry.
 type OAuth2Scope string
 
 const (
@@ -128,11 +132,14 @@ const (
 	// Read indexed code repositories and their code graph
 	OAuth2ScopeCodeRead OAuth2Scope = "code:read"
 
+	// Push local repositories to be indexed into the code graph
+	OAuth2ScopeCodeWrite OAuth2Scope = "code:write"
+
 	// Read system configuration
 	OAuth2ScopeConfigRead OAuth2Scope = "config:read"
 
-	// Update system configuration
-	OAuth2ScopeConfigWrite OAuth2Scope = "config:write"
+	// Read the organization's raw stored data in the data explorer
+	OAuth2ScopeDataExplorerRead OAuth2Scope = "data_explorer:read"
 
 	// Read crawling jobs
 	OAuth2ScopeCrawlRead OAuth2Scope = "crawl:read"
@@ -145,6 +152,18 @@ const (
 
 	// Create and manage custom agent skills
 	OAuth2ScopeSkillWrite OAuth2Scope = "skill:write"
+
+	// Read saved and published prompts
+	OAuth2ScopePromptRead OAuth2Scope = "prompt:read"
+
+	// Create and manage saved prompts
+	OAuth2ScopePromptWrite OAuth2Scope = "prompt:write"
+
+	// Read your notifications
+	OAuth2ScopeNotificationRead OAuth2Scope = "notification:read"
+
+	// Mark your notifications as read, archive and remove them
+	OAuth2ScopeNotificationWrite OAuth2Scope = "notification:write"
 
 	// Read MCP servers and their tools
 	OAuth2ScopeMcpRead OAuth2Scope = "mcp:read"

@@ -3,7 +3,7 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 	"time"
 )
 
@@ -20,6 +20,15 @@ type AddMessageResponseMeta struct {
 	// `meta` for client convenience.
 	//
 	RecordsUsed *int64 `json:"recordsUsed,omitzero"`
+	// Present only when a source the caller can reach is syncing or updating permissions, or the check of what the
+	// caller may read could not be made, so results may be incomplete. Codes only; the client words them. A notice
+	// names only a connector the caller can already see, never a record, container or person.
+	//
+	AccessNotices []AccessNotices `json:"accessNotices,omitzero"`
+	// Present (`true`) only when a search behind the answer was answered from a
+	// partial search, so the answer may be based on incomplete results.
+	//
+	SearchDegraded *bool `json:"searchDegraded,omitzero"`
 }
 
 func (a AddMessageResponseMeta) MarshalJSON() ([]byte, error) {
@@ -59,6 +68,20 @@ func (a *AddMessageResponseMeta) GetRecordsUsed() *int64 {
 		return nil
 	}
 	return a.RecordsUsed
+}
+
+func (a *AddMessageResponseMeta) GetAccessNotices() []AccessNotices {
+	if a == nil {
+		return nil
+	}
+	return a.AccessNotices
+}
+
+func (a *AddMessageResponseMeta) GetSearchDegraded() *bool {
+	if a == nil {
+		return nil
+	}
+	return a.SearchDegraded
 }
 
 // AddMessageResponse - Envelope returned by `POST /conversations/{conversationId}/messages`.

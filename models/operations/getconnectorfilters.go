@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type GetConnectorFiltersRequest struct {
@@ -23,8 +23,8 @@ func (g *GetConnectorFiltersRequest) GetConnectorID() string {
 }
 
 // GetConnectorFiltersResponseBody - Filter options retrieved. A connector whose auth type has no dynamic filter options
-// (for example <code>NONE</code> or <code>BASIC_AUTH</code>) and has saved settings gets an
-// empty <code>filterOptions</code> object.
+// (for example `NONE` or `BASIC_AUTH`) and has saved settings gets an
+// empty `filterOptions` object.
 type GetConnectorFiltersResponseBody struct {
 	Success bool `json:"success"`
 	// Option lists for the connector's filters, keyed by filter name, each a list of
@@ -52,8 +52,8 @@ func (g *GetConnectorFiltersResponseBody) GetFilterOptions() map[string][]compon
 type GetConnectorFiltersResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
 	// Filter options retrieved. A connector whose auth type has no dynamic filter options
-	// (for example <code>NONE</code> or <code>BASIC_AUTH</code>) and has saved settings gets an
-	// empty <code>filterOptions</code> object.
+	// (for example `NONE` or `BASIC_AUTH`) and has saved settings gets an
+	// empty `filterOptions` object.
 	//
 	Object *GetConnectorFiltersResponseBody
 }

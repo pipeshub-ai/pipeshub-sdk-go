@@ -6,7 +6,7 @@ How a connector instance signs in to its source. Each connector type supports a 
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.ConnectorAuthTypeOauth
@@ -26,6 +26,7 @@ custom := components.ConnectorAuthType("custom_value")
 | `ConnectorAuthTypeBearerToken`       | BEARER_TOKEN                         |
 | `ConnectorAuthTypeBasicAuth`         | BASIC_AUTH                           |
 | `ConnectorAuthTypeAccessKey`         | ACCESS_KEY                           |
+| `ConnectorAuthTypeKeyPair`           | KEY_PAIR                             |
 | `ConnectorAuthTypeIamRole`           | IAM_ROLE                             |
 | `ConnectorAuthTypeAccountKey`        | ACCOUNT_KEY                          |
 | `ConnectorAuthTypeConnectionString`  | CONNECTION_STRING                    |

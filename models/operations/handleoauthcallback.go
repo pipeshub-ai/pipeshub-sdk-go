@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type HandleOAuthCallbackRequest struct {
@@ -48,20 +48,12 @@ func (h *HandleOAuthCallbackRequest) GetBaseURL() *string {
 	return h.BaseURL
 }
 
-// HandleOAuthCallbackResponseBody - Result of exchanging the code. `success` is false when the provider refused it.
+// HandleOAuthCallbackResponseBody - The code was exchanged and the connector is signed in (`success` is true).
 type HandleOAuthCallbackResponseBody struct {
 	// Whether tokens were stored and the connector is authenticated
 	Success bool `json:"success"`
 	// Where the web app would send the user next
 	RedirectURL *string `json:"redirectUrl,omitzero"`
-	// Only when `success` is `false`. The provider's own code when
-	// it was passed in `error`, otherwise one of `invalid_state`,
-	// `instance_not_found`, `config_not_found`,
-	// `oauth_config_fetch_error`, `invalid_token` or `server_error`.
-	//
-	Error *string `json:"error,omitzero"`
-	// Only when `error` is `server_error`. A readable reason for the failed token exchange.
-	ErrorMessage *string `json:"errorMessage,omitzero"`
 }
 
 func (h *HandleOAuthCallbackResponseBody) GetSuccess() bool {
@@ -78,23 +70,9 @@ func (h *HandleOAuthCallbackResponseBody) GetRedirectURL() *string {
 	return h.RedirectURL
 }
 
-func (h *HandleOAuthCallbackResponseBody) GetError() *string {
-	if h == nil {
-		return nil
-	}
-	return h.Error
-}
-
-func (h *HandleOAuthCallbackResponseBody) GetErrorMessage() *string {
-	if h == nil {
-		return nil
-	}
-	return h.ErrorMessage
-}
-
 type HandleOAuthCallbackResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// Result of exchanging the code. `success` is false when the provider refused it.
+	// The code was exchanged and the connector is signed in (`success` is true).
 	Object *HandleOAuthCallbackResponseBody
 }
 

@@ -5,8 +5,8 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type GetAvailableModelsByTypeRequest struct {
@@ -47,7 +47,7 @@ func (e *GetAvailableModelsByTypeStatus) UnmarshalJSON(data []byte) error {
 	}
 }
 
-// DefaultReasoningEffort - The model's own reasoning effort. It applies only when the chat request sets no `reasoningEffort` and the agent has no `defaultReasoningEffort`; a level the user picks always wins. Read from `configuration.defaultReasoningEffort`, falling back to a top-level `defaultReasoningEffort`. Present on every model expanded from the entry, and left out when no default is stored. `none` is a legacy value that runs as `low`.
+// DefaultReasoningEffort - The model's own reasoning effort. It applies only when the chat request sets no `reasoningEffort` and the agent has no `defaultReasoningEffort`; a level the user picks always wins. Read from `configuration.defaultReasoningEffort`, falling back to a top-level `defaultReasoningEffort`. Present on every model expanded from the entry, and left out when no default is stored. `none` is a legacy value that runs as `low` (on a `locality: local` model it runs as off).
 type DefaultReasoningEffort string
 
 const (
@@ -73,6 +73,30 @@ func (e *DefaultReasoningEffort) IsExact() bool {
 	return false
 }
 
+// Locality - Present when the admin declared the model local: it runs on a model server on this deployment's private network. On such a model the model thinks only when a reasoning effort was chosen (by the user, the agent or the model's own default), or by the Private AI mode's own default when none was: `gpu_large` defaults to `high`, `cpu` and `gpu_small` to off.
+type Locality string
+
+const (
+	LocalityLocal Locality = "local"
+)
+
+func (e Locality) ToPointer() *Locality {
+	return &e
+}
+func (e *Locality) UnmarshalJSON(data []byte) error {
+	var v string
+	if err := json.Unmarshal(data, &v); err != nil {
+		return err
+	}
+	switch v {
+	case "local":
+		*e = Locality(v)
+		return nil
+	default:
+		return fmt.Errorf("invalid value for Locality: %v", v)
+	}
+}
+
 type Model struct {
 	// Model category — always matches the `{modelType}` path parameter.
 	ModelType components.ModelType `json:"modelType"`
@@ -90,8 +114,10 @@ type Model struct {
 	IsDefault bool `json:"isDefault"`
 	// Optional human-readable display name. Only present when the provider configuration entry contains exactly one model name (not a comma-separated list) **and** a friendly name was added during configuration.
 	ModelFriendlyName *string `json:"modelFriendlyName,omitzero"`
-	// The model's own reasoning effort. It applies only when the chat request sets no `reasoningEffort` and the agent has no `defaultReasoningEffort`; a level the user picks always wins. Read from `configuration.defaultReasoningEffort`, falling back to a top-level `defaultReasoningEffort`. Present on every model expanded from the entry, and left out when no default is stored. `none` is a legacy value that runs as `low`.
+	// The model's own reasoning effort. It applies only when the chat request sets no `reasoningEffort` and the agent has no `defaultReasoningEffort`; a level the user picks always wins. Read from `configuration.defaultReasoningEffort`, falling back to a top-level `defaultReasoningEffort`. Present on every model expanded from the entry, and left out when no default is stored. `none` is a legacy value that runs as `low` (on a `locality: local` model it runs as off).
 	DefaultReasoningEffort *DefaultReasoningEffort `json:"defaultReasoningEffort,omitzero"`
+	// Present when the admin declared the model local: it runs on a model server on this deployment's private network. On such a model the model thinks only when a reasoning effort was chosen (by the user, the agent or the model's own default), or by the Private AI mode's own default when none was: `gpu_large` defaults to `high`, `cpu` and `gpu_small` to off.
+	Locality *Locality `json:"locality,omitzero"`
 }
 
 func (m *Model) GetModelType() components.ModelType {
@@ -155,6 +181,13 @@ func (m *Model) GetDefaultReasoningEffort() *DefaultReasoningEffort {
 		return nil
 	}
 	return m.DefaultReasoningEffort
+}
+
+func (m *Model) GetLocality() *Locality {
+	if m == nil {
+		return nil
+	}
+	return m.Locality
 }
 
 // GetAvailableModelsByTypeResponseBody - Available models retrieved successfully.

@@ -3,8 +3,8 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 type ListTrashRequest struct {
@@ -48,7 +48,7 @@ func (l *ListTrashRequest) GetLimit() *int64 {
 
 type ListTrashResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// One page of recently deleted items
+	// Not sent any more (see the description)
 	ListTrashResponseSchema *components.ListTrashResponseSchema
 }
 

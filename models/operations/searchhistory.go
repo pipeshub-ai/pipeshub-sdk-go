@@ -5,8 +5,8 @@ package operations
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 // SearchHistorySortBy - Field used to sort results. Any value other than `createdAt`,
@@ -219,6 +219,8 @@ func (s *SearchHistoryRequest) GetEndDate() *string {
 
 // InternalServerErrorError - Error payload.
 type InternalServerErrorError struct {
+	// Public, structured context for domain errors (unprefixed `code`). Present in every environment; absent for other errors.
+	Details map[string]any `json:"details,omitzero"`
 	// Identifier for this request, echoed so a bug report can quote it.
 	// Absent when the request never reached the middleware that assigns one.
 	//
@@ -232,6 +234,24 @@ type InternalServerErrorError struct {
 	Code string `json:"code"`
 	// Human-readable description of the failure.
 	Message string `json:"message"`
+}
+
+func (i InternalServerErrorError) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(i, "", false)
+}
+
+func (i *InternalServerErrorError) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &i, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (i *InternalServerErrorError) GetDetails() map[string]any {
+	if i == nil {
+		return nil
+	}
+	return i.Details
 }
 
 func (i *InternalServerErrorError) GetRequestID() *string {
@@ -257,6 +277,8 @@ func (i *InternalServerErrorError) GetMessage() string {
 
 // ForbiddenError - Error payload.
 type ForbiddenError struct {
+	// Public, structured context for domain errors (unprefixed `code`). Present in every environment; absent for other errors.
+	Details map[string]any `json:"details,omitzero"`
 	// Identifier for this request, echoed so a bug report can quote it.
 	// Absent when the request never reached the middleware that assigns one.
 	//
@@ -268,6 +290,24 @@ type ForbiddenError struct {
 	Code string `json:"code"`
 	// Human-readable description of the failure.
 	Message string `json:"message"`
+}
+
+func (f ForbiddenError) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(f, "", false)
+}
+
+func (f *ForbiddenError) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &f, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (f *ForbiddenError) GetDetails() map[string]any {
+	if f == nil {
+		return nil
+	}
+	return f.Details
 }
 
 func (f *ForbiddenError) GetRequestID() *string {
@@ -293,6 +333,8 @@ func (f *ForbiddenError) GetMessage() string {
 
 // UnauthorizedError - Error payload.
 type UnauthorizedError struct {
+	// Public, structured context for domain errors (unprefixed `code`). Present in every environment; absent for other errors.
+	Details map[string]any `json:"details,omitzero"`
 	// Identifier for this request, echoed so a bug report can quote it.
 	// Absent when the request never reached the middleware that assigns one.
 	//
@@ -305,6 +347,24 @@ type UnauthorizedError struct {
 	Code string `json:"code"`
 	// Human-readable description of the failure.
 	Message string `json:"message"`
+}
+
+func (u UnauthorizedError) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(u, "", false)
+}
+
+func (u *UnauthorizedError) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &u, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (u *UnauthorizedError) GetDetails() map[string]any {
+	if u == nil {
+		return nil
+	}
+	return u.Details
 }
 
 func (u *UnauthorizedError) GetRequestID() *string {
@@ -330,6 +390,8 @@ func (u *UnauthorizedError) GetMessage() string {
 
 // BadRequestError - Error payload.
 type BadRequestError struct {
+	// Public, structured context for domain errors (unprefixed `code`). Present in every environment; absent for other errors.
+	Details map[string]any `json:"details,omitzero"`
 	// Identifier for this request, echoed so a bug report can quote it.
 	// Absent when the request never reached the middleware that assigns one.
 	//
@@ -343,6 +405,24 @@ type BadRequestError struct {
 	Code string `json:"code"`
 	// Human-readable description of the failure.
 	Message string `json:"message"`
+}
+
+func (b BadRequestError) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(b, "", false)
+}
+
+func (b *BadRequestError) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &b, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (b *BadRequestError) GetDetails() map[string]any {
+	if b == nil {
+		return nil
+	}
+	return b.Details
 }
 
 func (b *BadRequestError) GetRequestID() *string {

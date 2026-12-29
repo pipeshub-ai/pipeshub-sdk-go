@@ -3,41 +3,54 @@
 package components
 
 import (
-	"encoding/json"
-	"fmt"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
 )
 
+// Reason - `no_access`: the source is not the viewer's to read (shared chats and
+// searches). `no_longer_accessible`: the viewer's own saved search holds
+// a hit on a record they can no longer read. `access_check_unavailable`:
+// access could not be confirmed; try again. Left out of a source stored
+// that way: a copied question's.
 type Reason string
 
 const (
-	ReasonNoAccess Reason = "no_access"
+	ReasonNoAccess               Reason = "no_access"
+	ReasonNoLongerAccessible     Reason = "no_longer_accessible"
+	ReasonAccessCheckUnavailable Reason = "access_check_unavailable"
 )
 
 func (e Reason) ToPointer() *Reason {
 	return &e
 }
-func (e *Reason) UnmarshalJSON(data []byte) error {
-	var v string
-	if err := json.Unmarshal(data, &v); err != nil {
-		return err
+
+// IsExact returns true if the value matches a known enum value, false otherwise.
+func (e *Reason) IsExact() bool {
+	if e != nil {
+		switch *e {
+		case "no_access", "no_longer_accessible", "access_check_unavailable":
+			return true
+		}
 	}
-	switch v {
-	case "no_access":
-		*e = Reason(v)
-		return nil
-	default:
-		return fmt.Errorf("invalid value for Reason: %v", v)
-	}
+	return false
 }
 
 // RedactedSource - Stands in for a source the viewer of a shared chat or search cannot read:
 // a citation, reference, filter node or search hit with no id, name, link or
-// text. Only the owner of a conversation or search sees every source.
+// text. Only the owner of a conversation or search sees every source. An
+// assistant answer that used a record its reader cannot read is withheld as
+// a whole (`HiddenAnswer`), the owner's included. A viewer never receives
+// the reasoning, tool steps or tool results of another user's message, nor
+// the text the model wrote between its steps.
 type RedactedSource struct {
 	//lint:ignore U1000 accessed via reflection for JSON marshaling
-	redacted bool   `const:"true" json:"redacted"`
-	Reason   Reason `json:"reason"`
+	redacted bool `const:"true" json:"redacted"`
+	// `no_access`: the source is not the viewer's to read (shared chats and
+	// searches). `no_longer_accessible`: the viewer's own saved search holds
+	// a hit on a record they can no longer read. `access_check_unavailable`:
+	// access could not be confirmed; try again. Left out of a source stored
+	// that way: a copied question's.
+	//
+	Reason *Reason `json:"reason,omitzero"`
 	// A neutral label (`Restricted source`).
 	Name *string `json:"name,omitzero"`
 }
@@ -57,9 +70,9 @@ func (r *RedactedSource) GetRedacted() bool {
 	return true
 }
 
-func (r *RedactedSource) GetReason() Reason {
+func (r *RedactedSource) GetReason() *Reason {
 	if r == nil {
-		return Reason("")
+		return nil
 	}
 	return r.Reason
 }

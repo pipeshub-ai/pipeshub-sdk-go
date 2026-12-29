@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 )
 
 func GenerateURL(_ context.Context, serverURL, path string, pathParams interface{}, globals interface{}) (string, error) {

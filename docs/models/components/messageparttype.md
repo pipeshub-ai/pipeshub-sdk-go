@@ -4,7 +4,7 @@
 
 ```go
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
 )
 
 value := components.MessagePartTypeText
@@ -22,3 +22,5 @@ custom := components.MessagePartType("custom_value")
 | `MessagePartTypeReasoning` | reasoning                  |
 | `MessagePartTypeToolCall`  | tool_call                  |
 | `MessagePartTypeSubAgent`  | sub_agent                  |
+| `MessagePartTypeUserInput` | user_input                 |
+| `MessagePartTypeNotice`    | notice                     |

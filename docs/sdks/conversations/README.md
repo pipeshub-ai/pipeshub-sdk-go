@@ -13,6 +13,7 @@ AI-powered conversational chat management with citations and follow-up questions
 * [SearchArchivedConversations](#searcharchivedconversations) - Search archived conversations
 * [GetConversationByID](#getconversationbyid) - Get conversation by ID
 * [DeleteConversationByID](#deleteconversationbyid) - Delete conversation
+* [PurgeTemporaryConversation](#purgetemporaryconversation) - Purge a temporary conversation
 * [AddMessage](#addmessage) - Add message (non-streaming)
 * [AddMessageStream](#addmessagestream) - Add message to a conversation with streaming response
 * [UpdateConversationTitle](#updateconversationtitle) - Update conversation title
@@ -45,9 +46,21 @@ and automation callers that do not consume SSE.
 Every failure after step 1 is persisted: the conversation ends with
 status `Failed`, a `failReason`, and an `error` message, and the
 response carries `X-Conversation-Id` so the caller can fetch it.
-A 4xx from the AI backend (for example no model configured) keeps
-its status and user-facing message; other failures return 500 with
-a generic message.
+A run that ends on an error answer (the model provider failed
+partway, or the run's spending limit stopped it) is saved exactly as
+the streaming route saves it, and is answered with that error's
+status, not a success: 400, 403 (no access
+to the selected model), 409 (a tool action needs an admin to
+reconcile it), 413, 422, 424, 429, 502 or 504. A 4xx carries the
+answer's words; a 5xx carries a generic message unless the words
+are on PipesHub's reader-safety allowlist (messages written for the
+reader), and the answer's words stay in the saved conversation. The scoped-token
+`/conversations/internal/` twin shares this handler and answers
+the same way. Any other 4xx from the AI backend (for example no model
+configured) keeps its status and user-facing message; any other 5xx
+is a 502 (501, 503 and 504 kept) with a generic message. A successful
+AI-service response with no answer, or an answer that could not be
+saved, is a 500.
 
 The response arrives only when the whole answer is ready, which can
 take minutes for agent runs. Allow a generous client and proxy
@@ -71,8 +84,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 	"log"
 )
 
@@ -87,11 +101,11 @@ func main() {
 
     res, err := s.Conversations.CreateConversation(ctx, components.CreateConversationRequest{
         Query: "Summarize the Q4 sales report",
-        Filters: &components.Filters{
-            Kb: []string{
+        Filters: optionalnullable.From(&components.Filters{
+            Kb: optionalnullable.From(pipeshub.Pointer([]string{
                 "550e8400-e29b-41d4-a716-446655440000",
-            },
-        },
+            })),
+        }),
         ModelKey: pipeshub.Pointer("gpt-4-turbo"),
     })
     if err != nil {
@@ -111,8 +125,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -151,12 +165,13 @@ func main() {
 
 ### Errors
 
-| Error Type              | Status Code             | Content Type            |
-| ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403, 404, 409 | application/json        |
-| apierrors.ErrorResponse | 424                     | application/json        |
-| apierrors.ErrorResponse | 500, 503, 504           | application/json        |
-| apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
+| Error Type                                  | Status Code                                 | Content Type                                |
+| ------------------------------------------- | ------------------------------------------- | ------------------------------------------- |
+| apierrors.ErrorResponse                     | 400, 401, 403, 404, 409                     | application/json                            |
+| apierrors.ErrorResponse                     | 413, 422, 424                               | application/json                            |
+| apierrors.CreateConversationTooManyRequests | 429                                         | application/json                            |
+| apierrors.ErrorResponse                     | 500, 502, 503, 504                          | application/json                            |
+| apierrors.APIError                          | 4XX, 5XX                                    | \*/\*                                       |
 
 ## StreamChat
 
@@ -176,7 +191,8 @@ a single JSON response at the end.
 3. AI-backend events stream through (token chunks, tool calls,
    status, etc.).
 4. On success a single root `RUN_FINISHED` event is emitted carrying
-   the full persisted conversation in `result`.
+   the persisted conversation in `result`; the `frame` query
+   parameter says which of its rows.
 5. On failure a root `RUN_ERROR` event is emitted and the
    conversation is marked FAILED before the stream closes.
 
@@ -195,6 +211,17 @@ the optional `tools` list restricts which tools the agent may
 invoke for this turn. Outside agent modes the `tools` field is
 ignored.
 
+**Routing (one request)**
+
+The server decides whether the durable agent harness or today's
+loop answers this turn, from the organization's rollout, the chat
+mode and the conversation's own record (a project's conversation
+stays on today's loop). Either way the answer streams on this
+response. On the durable harness, the first `conversation_created`
+frame also carries `runId`, and each frame an SSE `id`: a client
+whose connection drops follows the same run with
+`GET .../runs/{runId}/stream` and `Last-Event-ID`.
+
 
 ### Example Usage
 
@@ -205,9 +232,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 	"log"
 )
 
@@ -222,21 +249,30 @@ func main() {
 
     res, err := s.Conversations.StreamChat(ctx, components.ConversationStreamRequest{
         Query: "What are the key findings from our Q4 financial report?",
-        RecordIds: []string{
-            "507f1f77bcf86cd799439011",
-            "507f1f77bcf86cd799439012",
+        AppliedFilters: &components.AppliedFiltersInput{
+            CreatedAfter: pipeshub.Pointer("2025-03-31"),
+            CreatedBefore: pipeshub.Pointer("2025-03-31"),
+            ModifiedAfter: pipeshub.Pointer("2025-03-31"),
+            ModifiedBefore: pipeshub.Pointer("2025-03-31"),
         },
         ModelKey: pipeshub.Pointer("gpt-4-turbo"),
         ModelName: pipeshub.Pointer("GPT-4 Turbo"),
         ModelFriendlyName: pipeshub.Pointer("GPT-4 Turbo"),
-        ChatMode: components.ConversationStreamRequestChatModeWebSearch,
         Timezone: pipeshub.Pointer("America/New_York"),
         CurrentTime: types.MustNewTimeFromString("2026-04-12T16:00:00+05:30"),
         Tools: []string{
             "jira.create_issue",
             "confluence.search_content",
         },
-    })
+        CreatedAfter: pipeshub.Pointer("2025-03-31"),
+        CreatedBefore: pipeshub.Pointer("2025-03-31"),
+        ModifiedAfter: pipeshub.Pointer("2025-03-31"),
+        ModifiedBefore: pipeshub.Pointer("2025-03-31"),
+        Repository: &components.AgentHarnessSessionRepositoryRequest{
+            URL: "https://github.com/acme/widgets",
+            ToolsetInstanceID: "<id>",
+        },
+    }, nil)
     if err != nil {
         log.Fatal(err)
     }
@@ -254,11 +290,12 @@ func main() {
 
 ### Parameters
 
-| Parameter                                                                                    | Type                                                                                         | Required                                                                                     | Description                                                                                  |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `ctx`                                                                                        | [context.Context](https://pkg.go.dev/context#Context)                                        | :heavy_check_mark:                                                                           | The context to use for the request.                                                          |
-| `request`                                                                                    | [components.ConversationStreamRequest](../../models/components/conversationstreamrequest.md) | :heavy_check_mark:                                                                           | The request object to use for the request.                                                   |
-| `opts`                                                                                       | [][operations.Option](../../models/operations/option.md)                                     | :heavy_minus_sign:                                                                           | The options for this request.                                                                |
+| Parameter                                                                                                                                                                                                                                                                     | Type                                                                                                                                                                                                                                                                          | Required                                                                                                                                                                                                                                                                      | Description                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctx`                                                                                                                                                                                                                                                                         | [context.Context](https://pkg.go.dev/context#Context)                                                                                                                                                                                                                         | :heavy_check_mark:                                                                                                                                                                                                                                                            | The context to use for the request.                                                                                                                                                                                                                                           |
+| `body`                                                                                                                                                                                                                                                                        | [components.ConversationStreamRequest](../../models/components/conversationstreamrequest.md)                                                                                                                                                                                  | :heavy_check_mark:                                                                                                                                                                                                                                                            | Request payload                                                                                                                                                                                                                                                               |
+| `idempotencyKey`                                                                                                                                                                                                                                                              | `*string`                                                                                                                                                                                                                                                                     | :heavy_minus_sign:                                                                                                                                                                                                                                                            | Names this turn so a client can send it again without a second run:<br/>a turn the durable agent harness admitted under the same key streams<br/>that run again. Without it, the body's `runId` names the turn.<br/>1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.<br/> |
+| `opts`                                                                                                                                                                                                                                                                        | [][operations.Option](../../models/operations/option.md)                                                                                                                                                                                                                      | :heavy_minus_sign:                                                                                                                                                                                                                                                            | The options for this request.                                                                                                                                                                                                                                                 |
 
 ### Response
 
@@ -266,11 +303,11 @@ func main() {
 
 ### Errors
 
-| Error Type              | Status Code             | Content Type            |
-| ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403, 404, 409 | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
-| apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
+| Error Type                   | Status Code                  | Content Type                 |
+| ---------------------------- | ---------------------------- | ---------------------------- |
+| apierrors.ErrorResponse      | 400, 401, 403, 404, 409, 424 | application/json             |
+| apierrors.ErrorResponse      | 500, 503                     | application/json             |
+| apierrors.APIError           | 4XX, 5XX                     | \*/\*                        |
 
 ## GetAllConversations
 
@@ -283,6 +320,12 @@ Use the optional `source` query parameter to choose which list to return:
 `shared` — conversations where you have recipient access
 (`isShared` and your user appears in `sharedWith`), without the owner-only branch.
 Defaults to `owned` when omitted. Each call returns one list; call twice if you need both.
+
+With `source=shared` and neither `search` nor `projectId`, chats in a project you can open are
+left out, including one shared with you by name (`conversationId` alone does not bring it back):
+`GET /projects/{projectId}/conversations` lists those. A chat shared with you by name in a
+project you cannot open is listed here. With `search` or `projectId`, or while Projects is
+turned off, nothing is left out and the list also includes chats shared to a project you can open.
 
 **Filtering:**
 
@@ -308,9 +351,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -363,7 +406,8 @@ Archived conversations are hidden from the main list but preserved for reference
 This endpoint returns only conversations where `isArchived: true` and `archivedBy`
 is set. Results include conversations the caller owns and those shared with them
 (`isShared` and the caller listed in `sharedWith`). Deleted and agent
-conversations are never listed. Each item carries its `messages`.
+conversations are never listed. Each item carries its `messages`. On rows
+the caller does not own, `sharedWith` is left out.
 
 **Filtering and sorting:**
 
@@ -389,9 +433,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -440,9 +484,12 @@ Search across all archived conversations (assistant and agent) for the authentic
 
 **Overview:**
 
-Performs a case-insensitive substring match against conversation titles and message content
-across both assistant (`Conversation`) and agent (`AgentConversation`) archived collections.
+Performs a case-insensitive substring match against conversation titles, and against message
+content only in the caller's own conversations (their own questions and answers, never tool
+output), across both assistant (`Conversation`) and agent (`AgentConversation`) archived
+collections. A conversation shared with the caller matches by title alone.
 Results are merged server-side and sorted by `lastActivityAt` descending.
+On rows the caller does not own, `sharedWith` is left out.
 
 **Search parameter:**
 
@@ -475,8 +522,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -504,7 +551,7 @@ func main() {
 | Parameter                                                                                                                                        | Type                                                                                                                                             | Required                                                                                                                                         | Description                                                                                                                                      |
 | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ctx`                                                                                                                                            | [context.Context](https://pkg.go.dev/context#Context)                                                                                            | :heavy_check_mark:                                                                                                                               | The context to use for the request.                                                                                                              |
-| `search`                                                                                                                                         | `string`                                                                                                                                         | :heavy_check_mark:                                                                                                                               | Search term to match against conversation titles and message content (max 1000 chars)                                                            |
+| `search`                                                                                                                                         | `string`                                                                                                                                         | :heavy_check_mark:                                                                                                                               | Search term to match against conversation titles, and against the message content of the<br/>caller's own conversations (max 1000 chars)<br/>    |
 | `page`                                                                                                                                           | `*float64`                                                                                                                                       | :heavy_minus_sign:                                                                                                                               | Page number (1-indexed). The validator accepts any number, so a fraction such<br/>as `1.5` is not refused; it is truncated (`1.5` reads as page 1).<br/> |
 | `limit`                                                                                                                                          | `*float64`                                                                                                                                       | :heavy_minus_sign:                                                                                                                               | Items per page. A fraction is not refused; it is truncated (`5.5` reads as 5).<br/>                                                              |
 | `opts`                                                                                                                                           | [][operations.Option](../../models/operations/option.md)                                                                                         | :heavy_minus_sign:                                                                                                                               | The options for this request.                                                                                                                    |
@@ -536,8 +583,9 @@ For conversations with many messages, use pagination parameters:
 
 - `page`: Page number (default: 1)
 - `limit`: Messages per page (default: 20)
-- `sortBy`: Sort field (default: createdAt)
-- `sortOrder`: 'asc' or 'desc' (default: desc)
+- `sortBy`: `createdAt` (default) keeps the order the messages are
+  stored in; `messageType` or `content` sorts the page by that field
+- `sortOrder`: accepted, but it does not reorder the page
 
 **Access Control:**
 
@@ -555,9 +603,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -608,16 +656,17 @@ Delete a conversation by its ID.
 
 **Overview:**
 
-Performs a soft delete by setting `isDeleted: true`. The conversation is
-removed from listings but preserved in the database. All citations
-referenced by messages in the conversation are also soft-deleted.
+Marks the conversation deleted (`isDeleted: true`) and, in the same
+transaction, schedules the erasure of everything stored for it: its
+running tasks are cancelled, then its messages, citations, artifacts
+and their files, workspace data and run journal content are erased
+within minutes. Nothing can be restored. The response is unchanged.
 
 **Permissions:**
 
-Only the conversation's owner can delete it. The lookup also allows a
-user the conversation is shared with at `write` access, but it
-requires the caller to be the owner as well, so such a user is
-answered `404`.
+Only the conversation's owner (its initiator) can delete it. A share
+never grants deletion, whatever its `accessLevel`; anyone else gets
+`404` (`CONVERSATION_NOT_FOUND`).
 
 **Artifacts:** before the conversation is marked deleted, every artifact
 the caller created in it is deleted for good (every version and stored
@@ -635,8 +684,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -676,7 +725,77 @@ func main() {
 | Error Type              | Status Code             | Content Type            |
 | ----------------------- | ----------------------- | ----------------------- |
 | apierrors.ErrorResponse | 400, 401, 403, 404      | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
+| apierrors.ErrorResponse | 500, 502                | application/json        |
+| apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
+
+## PurgeTemporaryConversation
+
+Hard-deletes a temporary chat the caller owns: the session, its
+messages, its citations, its artifacts and the files its messages
+carry. A file that another conversation, not deleted, still carries
+stays, and so does one that cannot be shown to be the caller's upload. A file uploaded
+but never sent is removed by a separate clean-up. A normal
+conversation answers `400`. Used when the user leaves a temporary
+chat. The request asks for an answer still being written to stop and
+waits a few seconds for it to end; if it does not, the chat is
+deleted all the same. It stops the answer to the last question, not
+an answer being regenerated: cancel that run before this request.
+If deleting a file fails, the
+request fails and the chat stays, so it can be sent again; a sweeper
+also deletes the chat after `expiresAt`, and tries again while a file
+fails.
+
+
+### Example Usage
+
+<!-- UsageSnippet language="go" operationID="purgeTemporaryConversation" method="delete" path="/conversations/{conversationId}/temporary" -->
+```go
+package main
+
+import(
+	"context"
+	"os"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"log"
+)
+
+func main() {
+    ctx := context.Background()
+
+    s := pipeshub.New(
+        pipeshub.WithSecurity(components.Security{
+            BearerAuth: pipeshub.Pointer(os.Getenv("PIPESHUB_BEARER_AUTH")),
+        }),
+    )
+
+    res, err := s.Conversations.PurgeTemporaryConversation(ctx, "<value>")
+    if err != nil {
+        log.Fatal(err)
+    }
+    if res != nil {
+        // handle response
+    }
+}
+```
+
+### Parameters
+
+| Parameter                                                | Type                                                     | Required                                                 | Description                                              |
+| -------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------- |
+| `ctx`                                                    | [context.Context](https://pkg.go.dev/context#Context)    | :heavy_check_mark:                                       | The context to use for the request.                      |
+| `conversationID`                                         | `string`                                                 | :heavy_check_mark:                                       | Unique conversation identifier                           |
+| `opts`                                                   | [][operations.Option](../../models/operations/option.md) | :heavy_minus_sign:                                       | The options for this request.                            |
+
+### Response
+
+**[*operations.PurgeTemporaryConversationResponse](../../models/operations/purgetemporaryconversationresponse.md), error**
+
+### Errors
+
+| Error Type              | Status Code             | Content Type            |
+| ----------------------- | ----------------------- | ----------------------- |
+| apierrors.ErrorResponse | 400, 404                | application/json        |
 | apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
 
 ## AddMessage
@@ -701,9 +820,21 @@ conversation, never from the request.
 Every failure after step 1 is persisted: the conversation ends with
 status `Failed`, a `failReason`, and an `error` message, and the
 response carries `X-Conversation-Id` so the caller can fetch it.
-A 4xx from the AI backend (for example no model configured) keeps
-its status and user-facing message; other failures return 500 with
-a generic message.
+A run that ends on an error answer (the model provider failed
+partway, or the run's spending limit stopped it) is saved exactly as
+the streaming route saves it, and is answered with that error's
+status, not a success: 400, 403 (no access
+to the selected model), 409 (a tool action needs an admin to
+reconcile it), 413, 422, 424, 429, 502 or 504. A 4xx carries the
+answer's words; a 5xx carries a generic message unless the words
+are on PipesHub's reader-safety allowlist (messages written for the
+reader), and the answer's words stay in the saved conversation. The scoped-token
+`/conversations/internal/` twin shares this handler and answers
+the same way. Any other 4xx from the AI backend (for example no model
+configured) keeps its status and user-facing message; any other 5xx
+is a 502 (501, 503 and 504 kept) with a generic message. A successful
+AI-service response with no answer, or an answer that could not be
+saved, is a 500.
 
 The response arrives only when the whole answer is ready, which can
 take minutes for agent runs. Allow a generous client and proxy
@@ -719,9 +850,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 	"log"
 )
 
@@ -736,12 +867,22 @@ func main() {
 
     res, err := s.Conversations.AddMessage(ctx, "<value>", components.AddMessageRequest{
         Query: "Can you elaborate on the revenue trends?",
+        AppliedFilters: &components.AppliedFiltersInput{
+            CreatedAfter: pipeshub.Pointer("2025-03-31"),
+            CreatedBefore: pipeshub.Pointer("2025-03-31"),
+            ModifiedAfter: pipeshub.Pointer("2025-03-31"),
+            ModifiedBefore: pipeshub.Pointer("2025-03-31"),
+        },
         Timezone: pipeshub.Pointer("America/New_York"),
         CurrentTime: types.MustNewTimeFromString("2026-04-12T16:00:00+05:30"),
         Tools: []string{
             "jira.create_issue",
             "confluence.search_content",
         },
+        CreatedAfter: pipeshub.Pointer("2025-03-31"),
+        CreatedBefore: pipeshub.Pointer("2025-03-31"),
+        ModifiedAfter: pipeshub.Pointer("2025-03-31"),
+        ModifiedBefore: pipeshub.Pointer("2025-03-31"),
     })
     if err != nil {
         log.Fatal(err)
@@ -767,12 +908,13 @@ func main() {
 
 ### Errors
 
-| Error Type              | Status Code             | Content Type            |
-| ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403, 404      | application/json        |
-| apierrors.ErrorResponse | 424                     | application/json        |
-| apierrors.ErrorResponse | 500, 503, 504           | application/json        |
-| apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
+| Error Type                          | Status Code                         | Content Type                        |
+| ----------------------------------- | ----------------------------------- | ----------------------------------- |
+| apierrors.ErrorResponse             | 400, 401, 403, 404                  | application/json                    |
+| apierrors.ErrorResponse             | 409, 413, 422, 424                  | application/json                    |
+| apierrors.AddMessageTooManyRequests | 429                                 | application/json                    |
+| apierrors.ErrorResponse             | 500, 502, 503, 504                  | application/json                    |
+| apierrors.APIError                  | 4XX, 5XX                            | \*/\*                               |
 
 ## AddMessageStream
 
@@ -788,6 +930,17 @@ AG-UI is the sole wire protocol. The vocabulary is described by
 `/conversations/stream`, while the terminal result reflects an
 existing conversation.
 
+**Routing (one request)**
+
+The server decides whether the durable agent harness or today's
+loop answers this turn, from the organization's rollout, the chat
+mode and the conversation's own record (a project's conversation
+stays on today's loop). Either way the answer streams on this
+response. On the durable harness, the first `conversation_created`
+frame also carries `runId`, and each frame an SSE `id`: a client
+whose connection drops follows the same run with
+`GET .../runs/{runId}/stream` and `Last-Event-ID`.
+
 
 ### Example Usage
 
@@ -798,9 +951,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 	"log"
 )
 
@@ -815,14 +968,23 @@ func main() {
 
     res, err := s.Conversations.AddMessageStream(ctx, "<value>", components.ConversationMessageStreamRequest{
         Query: "Can you elaborate on the revenue trends?",
-        ChatMode: components.ConversationMessageStreamRequestChatModeInternalSearch,
+        AppliedFilters: &components.AppliedFiltersInput{
+            CreatedAfter: pipeshub.Pointer("2025-03-31"),
+            CreatedBefore: pipeshub.Pointer("2025-03-31"),
+            ModifiedAfter: pipeshub.Pointer("2025-03-31"),
+            ModifiedBefore: pipeshub.Pointer("2025-03-31"),
+        },
         Timezone: pipeshub.Pointer("America/New_York"),
         CurrentTime: types.MustNewTimeFromString("2026-04-12T16:00:00+05:30"),
         Tools: []string{
             "jira.create_issue",
             "confluence.search_content",
         },
-    })
+        CreatedAfter: pipeshub.Pointer("2025-03-31"),
+        CreatedBefore: pipeshub.Pointer("2025-03-31"),
+        ModifiedAfter: pipeshub.Pointer("2025-03-31"),
+        ModifiedBefore: pipeshub.Pointer("2025-03-31"),
+    }, nil)
     if err != nil {
         log.Fatal(err)
     }
@@ -840,12 +1002,13 @@ func main() {
 
 ### Parameters
 
-| Parameter                                                                                                                     | Type                                                                                                                          | Required                                                                                                                      | Description                                                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `ctx`                                                                                                                         | [context.Context](https://pkg.go.dev/context#Context)                                                                         | :heavy_check_mark:                                                                                                            | The context to use for the request.                                                                                           |
-| `conversationID`                                                                                                              | `string`                                                                                                                      | :heavy_check_mark:                                                                                                            | Identifier of the conversation to append the message to. The<br/>conversation must belong to the caller and must not be deleted.<br/> |
-| `body`                                                                                                                        | [components.ConversationMessageStreamRequest](../../models/components/conversationmessagestreamrequest.md)                    | :heavy_check_mark:                                                                                                            | Request payload                                                                                                               |
-| `opts`                                                                                                                        | [][operations.Option](../../models/operations/option.md)                                                                      | :heavy_minus_sign:                                                                                                            | The options for this request.                                                                                                 |
+| Parameter                                                                                                                                                                                                                                                                     | Type                                                                                                                                                                                                                                                                          | Required                                                                                                                                                                                                                                                                      | Description                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctx`                                                                                                                                                                                                                                                                         | [context.Context](https://pkg.go.dev/context#Context)                                                                                                                                                                                                                         | :heavy_check_mark:                                                                                                                                                                                                                                                            | The context to use for the request.                                                                                                                                                                                                                                           |
+| `conversationID`                                                                                                                                                                                                                                                              | `string`                                                                                                                                                                                                                                                                      | :heavy_check_mark:                                                                                                                                                                                                                                                            | Identifier of the conversation to append the message to. The<br/>conversation must belong to the caller and must not be deleted.<br/>                                                                                                                                         |
+| `body`                                                                                                                                                                                                                                                                        | [components.ConversationMessageStreamRequest](../../models/components/conversationmessagestreamrequest.md)                                                                                                                                                                    | :heavy_check_mark:                                                                                                                                                                                                                                                            | Request payload                                                                                                                                                                                                                                                               |
+| `idempotencyKey`                                                                                                                                                                                                                                                              | `*string`                                                                                                                                                                                                                                                                     | :heavy_minus_sign:                                                                                                                                                                                                                                                            | Names this turn so a client can send it again without a second run:<br/>a turn the durable agent harness admitted under the same key streams<br/>that run again. Without it, the body's `runId` names the turn.<br/>1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.<br/> |
+| `opts`                                                                                                                                                                                                                                                                        | [][operations.Option](../../models/operations/option.md)                                                                                                                                                                                                                      | :heavy_minus_sign:                                                                                                                                                                                                                                                            | The options for this request.                                                                                                                                                                                                                                                 |
 
 ### Response
 
@@ -853,11 +1016,11 @@ func main() {
 
 ### Errors
 
-| Error Type              | Status Code             | Content Type            |
-| ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403           | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
-| apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
+| Error Type                        | Status Code                       | Content Type                      |
+| --------------------------------- | --------------------------------- | --------------------------------- |
+| apierrors.ErrorResponse           | 400, 401, 403, 404, 409, 422, 424 | application/json                  |
+| apierrors.ErrorResponse           | 500, 503                          | application/json                  |
+| apierrors.APIError                | 4XX, 5XX                          | \*/\*                             |
 
 ## UpdateConversationTitle
 
@@ -893,9 +1056,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -974,8 +1137,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -1014,7 +1177,7 @@ func main() {
 
 | Error Type              | Status Code             | Content Type            |
 | ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403, 404      | application/json        |
+| apierrors.ErrorResponse | 400, 401, 403, 404, 409 | application/json        |
 | apierrors.ErrorResponse | 500                     | application/json        |
 | apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
 
@@ -1045,8 +1208,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -1085,7 +1248,7 @@ func main() {
 
 | Error Type              | Status Code             | Content Type            |
 | ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403, 404      | application/json        |
+| apierrors.ErrorResponse | 400, 401, 403, 404, 409 | application/json        |
 | apierrors.ErrorResponse | 500                     | application/json        |
 | apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
 
@@ -1120,8 +1283,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -1190,8 +1353,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -1273,6 +1436,19 @@ Routing still depends on `chatMode`: `internal_search` and
 `web_search` use the assistant backend, while `agent` uses the
 universal agent loop. See `SSEEvent` for the event vocabulary.
 
+**Routing (one request)**
+
+The server decides whether the durable agent harness or today's
+loop regenerates the answer, as it does for a new message, and the
+answer streams on this response either way. On the durable harness
+the stored question is asked again, the first `conversation_created`
+frame carries the conversation's id and `runId`, and each frame an
+SSE `id`: a client whose connection drops follows the same run with
+`GET .../runs/{runId}/stream` and `Last-Event-ID`. The body's
+`runId` (or `Idempotency-Key`) names the regenerate, so sending it
+again streams the same run. A refusal answers its HTTP error before
+any SSE byte.
+
 
 ### Example Usage
 
@@ -1283,9 +1459,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types"
 	"log"
 )
 
@@ -1298,12 +1474,15 @@ func main() {
         }),
     )
 
-    res, err := s.Conversations.RegenerateAnswer(ctx, "<value>", "<value>", &components.RegenerateRequest{
+    res, err := s.Conversations.RegenerateAnswer(ctx, "<value>", "<value>", nil, &components.RegenerateRequest{
+        CreatedAfter: pipeshub.Pointer("2025-03-31"),
+        CreatedBefore: pipeshub.Pointer("2025-03-31"),
+        ModifiedAfter: pipeshub.Pointer("2025-03-31"),
+        ModifiedBefore: pipeshub.Pointer("2025-03-31"),
         Answers: pipeshub.Pointer("User selections:\n1. \"Which region?\" → EU"),
         ModelKey: pipeshub.Pointer("05438a37-68f2-4641-a8dc-6c47e63278ca"),
         ModelName: pipeshub.Pointer("gpt-5.4-mini"),
         ModelFriendlyName: pipeshub.Pointer("mini"),
-        ChatMode: pipeshub.Pointer("internal_search"),
         Timezone: pipeshub.Pointer("Asia/Calcutta"),
         CurrentTime: types.MustNewTimeFromString("2026-05-11T15:43:21+05:30"),
         Tools: []string{
@@ -1328,13 +1507,14 @@ func main() {
 
 ### Parameters
 
-| Parameter                                                                     | Type                                                                          | Required                                                                      | Description                                                                   |
-| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `ctx`                                                                         | [context.Context](https://pkg.go.dev/context#Context)                         | :heavy_check_mark:                                                            | The context to use for the request.                                           |
-| `conversationID`                                                              | `string`                                                                      | :heavy_check_mark:                                                            | N/A                                                                           |
-| `messageID`                                                                   | `string`                                                                      | :heavy_check_mark:                                                            | ID of the message to regenerate response for                                  |
-| `body`                                                                        | [*components.RegenerateRequest](../../models/components/regeneraterequest.md) | :heavy_minus_sign:                                                            | Request payload                                                               |
-| `opts`                                                                        | [][operations.Option](../../models/operations/option.md)                      | :heavy_minus_sign:                                                            | The options for this request.                                                 |
+| Parameter                                                                                                                                                                                                                                                                     | Type                                                                                                                                                                                                                                                                          | Required                                                                                                                                                                                                                                                                      | Description                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ctx`                                                                                                                                                                                                                                                                         | [context.Context](https://pkg.go.dev/context#Context)                                                                                                                                                                                                                         | :heavy_check_mark:                                                                                                                                                                                                                                                            | The context to use for the request.                                                                                                                                                                                                                                           |
+| `conversationID`                                                                                                                                                                                                                                                              | `string`                                                                                                                                                                                                                                                                      | :heavy_check_mark:                                                                                                                                                                                                                                                            | N/A                                                                                                                                                                                                                                                                           |
+| `messageID`                                                                                                                                                                                                                                                                   | `string`                                                                                                                                                                                                                                                                      | :heavy_check_mark:                                                                                                                                                                                                                                                            | ID of the message to regenerate response for                                                                                                                                                                                                                                  |
+| `idempotencyKey`                                                                                                                                                                                                                                                              | `*string`                                                                                                                                                                                                                                                                     | :heavy_minus_sign:                                                                                                                                                                                                                                                            | Names this turn so a client can send it again without a second run:<br/>a turn the durable agent harness admitted under the same key streams<br/>that run again. Without it, the body's `runId` names the turn.<br/>1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.<br/> |
+| `body`                                                                                                                                                                                                                                                                        | [*components.RegenerateRequest](../../models/components/regeneraterequest.md)                                                                                                                                                                                                 | :heavy_minus_sign:                                                                                                                                                                                                                                                            | Request payload                                                                                                                                                                                                                                                               |
+| `opts`                                                                                                                                                                                                                                                                        | [][operations.Option](../../models/operations/option.md)                                                                                                                                                                                                                      | :heavy_minus_sign:                                                                                                                                                                                                                                                            | The options for this request.                                                                                                                                                                                                                                                 |
 
 ### Response
 
@@ -1342,11 +1522,11 @@ func main() {
 
 ### Errors
 
-| Error Type              | Status Code             | Content Type            |
-| ----------------------- | ----------------------- | ----------------------- |
-| apierrors.ErrorResponse | 400, 401, 403           | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
-| apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
+| Error Type                        | Status Code                       | Content Type                      |
+| --------------------------------- | --------------------------------- | --------------------------------- |
+| apierrors.ErrorResponse           | 400, 401, 403, 404, 409, 422, 424 | application/json                  |
+| apierrors.ErrorResponse           | 500, 503                          | application/json                  |
+| apierrors.APIError                | 4XX, 5XX                          | \*/\*                             |
 
 ## ForkConversation
 
@@ -1354,12 +1534,26 @@ Copy this conversation into a new private chat owned by the caller,
 including every message up to and including `messageId`. The original
 conversation is left unchanged.
 
-Only the owner of the conversation can fork it. A shared recipient or a
+Only the owner of the conversation can fork it, unless collaborative
+chats are on: then a member of a shared chat may fork it too, and the
+fork holds only the chat's own questions and answers, never anyone's
+private thread, an agent's thread or the notes members left. Anyone
+else gets 404. Without collaborative chats a shared recipient or a
 project member gets 404, because their access to the original's
 attachments and artifacts is revoked on unshare. The fork does not
 inherit share settings. If the source is linked to a project the caller
 can still see, the fork stays in that project but is private to the
 caller; otherwise it is created outside the project.
+
+The copy stands on its own. Copied messages keep their text, saved
+steps (`parts`) and attachments and are marked `copied: true`, but
+they name none of the original's runs: a run's timeline, follow-ups
+and activity are read only through the conversation it ran in.
+Citations become new documents of the fork's own, so erasing either
+conversation leaves the other whole. A collaborator's turn becomes a
+placeholder (`foreignTurn: true`). A fork of a conversation on the
+durable agent harness stays on it, with a workspace of its own that
+starts empty.
 
 
 ### Example Usage
@@ -1371,8 +1565,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 
@@ -1413,7 +1607,7 @@ func main() {
 | Error Type              | Status Code             | Content Type            |
 | ----------------------- | ----------------------- | ----------------------- |
 | apierrors.ErrorResponse | 400, 401, 403, 404      | application/json        |
-| apierrors.ErrorResponse | 500                     | application/json        |
+| apierrors.ErrorResponse | 500, 503                | application/json        |
 | apierrors.APIError      | 4XX, 5XX                | \*/\*                   |
 
 ## CancelConversationStream
@@ -1441,6 +1635,14 @@ other caller, or a missing, deleted or agent conversation, is `404`.
 conversation (even one owned by the same caller) is rejected with
 `403`, same as a `runId` owned by a different user/org.
 
+**Durable turns**
+
+When the durable agent harness took the turn, this route stops it
+too: `runId` may be the one the turn was sent with or the durable
+run's own (from `conversation_created`), and the answer is
+`{ cancelled: true }` once the cancel is recorded. Closing the
+stream does not stop a durable turn; this route does.
+
 
 ### Example Usage
 
@@ -1451,9 +1653,9 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/operations"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/operations"
 	"log"
 )
 
@@ -1541,8 +1743,8 @@ package main
 import(
 	"context"
 	"os"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v2"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	pipeshub "github.com/pipeshub-ai/pipeshub-sdk-go/v3"
 	"log"
 )
 

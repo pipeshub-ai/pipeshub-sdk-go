@@ -3,15 +3,28 @@
 package operations
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/models/components"
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/types/stream"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/models/components"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/types/stream"
 )
 
 type StreamAgentConversationRequest struct {
+	// Names this turn so a client can send it again without a second run:
+	// a turn the durable agent harness admitted under the same key streams
+	// that run again. Without it, the body's `runId` names the turn.
+	// 1-128 characters of `A-Z a-z 0-9 . _ : -`; anything else is a `400`.
+	//
+	IdempotencyKey *string `header:"style=simple,explode=false,name=Idempotency-Key"`
 	// Stable key identifying the agent that owns this conversation.
 	AgentKey string `pathParam:"style=simple,explode=false,name=agentKey"`
 	// Initial turn payload for the new agent conversation stream.
 	Body components.AgentStreamCreateConversationRequest `request:"mediaType=application/json"`
+}
+
+func (s *StreamAgentConversationRequest) GetIdempotencyKey() *string {
+	if s == nil {
+		return nil
+	}
+	return s.IdempotencyKey
 }
 
 func (s *StreamAgentConversationRequest) GetAgentKey() string {
@@ -30,10 +43,16 @@ func (s *StreamAgentConversationRequest) GetBody() components.AgentStreamCreateC
 
 type StreamAgentConversationResponse struct {
 	HTTPMeta components.HTTPMetadata `json:"-"`
-	// SSE stream (text/event-stream). The conversation is saved and
-	// announced (`CUSTOM` `conversation_created`) before the agent is
-	// looked up, so an unknown `agentKey` or any later failure still
-	// answers 200 and ends the stream with a `RUN_ERROR` frame.
+	// SSE stream (text/event-stream). Checks run before the stream opens
+	// and save no conversation or message: an `agentKey` the caller may
+	// not use is a 404, and an agent check that cannot be answered is a
+	// 503. Once the stream
+	// opens, the conversation is saved and announced (`CUSTOM`
+	// `conversation_created`), so any later failure still answers 200 and
+	// ends the stream with a `RUN_ERROR` frame. Saving the conversation
+	// can itself fail after the stream opens: that stream ends with
+	// `RUN_ERROR` and has no `conversation_created` frame, so only that
+	// frame says a conversation was saved.
 	//
 	AgentStreamSSEEvent *stream.EventStream[components.AgentStreamSSEEvent]
 }

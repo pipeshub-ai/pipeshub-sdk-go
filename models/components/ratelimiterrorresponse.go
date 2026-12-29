@@ -3,27 +3,40 @@
 package components
 
 import (
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/optionalnullable"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/internal/utils"
+	"github.com/pipeshub-ai/pipeshub-sdk-go/v3/optionalnullable"
 )
 
 type RateLimitErrorResponseError struct {
-	// Error code.
-	Code    *string `json:"code,omitzero"`
-	Message *string `json:"message,omitzero"`
-	// Suggested seconds to wait before retrying.
+	// Always `HTTP_TOO_MANY_REQUESTS`.
+	Code string `json:"code"`
+	// Names the limit that was reached.
+	Message string `json:"message"`
+	// Seconds to wait before retrying, the same value as the `Retry-After` header (which CORS does not expose to a browser on another origin); null when the limiter sent no header.
 	RetryAfter optionalnullable.OptionalNullable[int64] `json:"retryAfter,omitzero"`
 }
 
-func (r *RateLimitErrorResponseError) GetCode() *string {
+func (r RateLimitErrorResponseError) MarshalJSON() ([]byte, error) {
+	return utils.MarshalJSON(r, "", false)
+}
+
+func (r *RateLimitErrorResponseError) UnmarshalJSON(data []byte) error {
+	if err := utils.UnmarshalJSON(data, &r, "", false, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (r *RateLimitErrorResponseError) GetCode() string {
 	if r == nil {
-		return nil
+		return ""
 	}
 	return r.Code
 }
 
-func (r *RateLimitErrorResponseError) GetMessage() *string {
+func (r *RateLimitErrorResponseError) GetMessage() string {
 	if r == nil {
-		return nil
+		return ""
 	}
 	return r.Message
 }
