@@ -8,8 +8,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/pipeshub-ai/pipeshub-sdk-go/v2/internal/config"
 )
 
 // runHook sends one SDK request to a fake instance whose /health returns the given body,
@@ -27,7 +25,10 @@ func runHook(t *testing.T, server *httptest.Server, path string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := BeforeRequestContext{HookContext{SDKConfiguration: config.SDKConfiguration{Client: server.Client(), SDKVersion: "2.0.0"}}}
+	// Set field by field: naming the config type needs an import path that changes with every major version.
+	var ctx BeforeRequestContext
+	ctx.SDKConfiguration.Client = server.Client()
+	ctx.SDKConfiguration.SDKVersion = "2.0.0"
 	got, err := (&VersionCheckHook{}).BeforeRequest(ctx, req)
 	if err != nil || got != req {
 		t.Fatalf("BeforeRequest changed the request: %v", err)
