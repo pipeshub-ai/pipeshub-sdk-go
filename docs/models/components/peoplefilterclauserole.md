@@ -27,3 +27,4 @@ value := components.PeopleFilterClauseRoleAssignee
 | `PeopleFilterClauseRoleLead`       | lead                               |
 | `PeopleFilterClauseRoleMentioned`  | mentioned                          |
 | `PeopleFilterClauseRoleInvolved`   | involved                           |
+| `PeopleFilterClauseRoleCommenter`  | commenter                          |
