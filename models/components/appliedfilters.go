@@ -604,6 +604,7 @@ const (
 	AppliedFiltersRoleLead       AppliedFiltersRole = "lead"
 	AppliedFiltersRoleMentioned  AppliedFiltersRole = "mentioned"
 	AppliedFiltersRoleInvolved   AppliedFiltersRole = "involved"
+	AppliedFiltersRoleCommenter  AppliedFiltersRole = "commenter"
 )
 
 func (e AppliedFiltersRole) ToPointer() *AppliedFiltersRole {
@@ -614,7 +615,7 @@ func (e AppliedFiltersRole) ToPointer() *AppliedFiltersRole {
 func (e *AppliedFiltersRole) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "assignee", "reporter", "creator", "author", "owner", "editor", "shared_with", "reviewer", "recipient", "lead", "mentioned", "involved":
+		case "assignee", "reporter", "creator", "author", "owner", "editor", "shared_with", "reviewer", "recipient", "lead", "mentioned", "involved", "commenter":
 			return true
 		}
 	}

@@ -186,7 +186,9 @@ func main() {
     s := pipeshub.New()
 
     res, err := s.OAuthProvider.OauthRevoke(ctx, components.OAuthRevokeRequest{
-        Token: "<value>",
+        Token: "<token>",
+        ClientID: pipeshub.Pointer("<your client ID>"),
+        ClientSecret: pipeshub.Pointer("<your client secret>"),
     })
     if err != nil {
         log.Fatal(err)
@@ -260,7 +262,9 @@ func main() {
     s := pipeshub.New()
 
     res, err := s.OAuthProvider.OauthIntrospect(ctx, components.OAuthIntrospectRequest{
-        Token: "<value>",
+        Token: "<token>",
+        ClientID: pipeshub.Pointer("<your client ID>"),
+        ClientSecret: pipeshub.Pointer("<your client secret>"),
     })
     if err != nil {
         log.Fatal(err)
@@ -289,7 +293,9 @@ func main() {
     s := pipeshub.New()
 
     res, err := s.OAuthProvider.OauthIntrospect(ctx, components.OAuthIntrospectRequest{
-        Token: "<value>",
+        Token: "<token>",
+        ClientID: pipeshub.Pointer("<your client ID>"),
+        ClientSecret: pipeshub.Pointer("<your client secret>"),
     })
     if err != nil {
         log.Fatal(err)

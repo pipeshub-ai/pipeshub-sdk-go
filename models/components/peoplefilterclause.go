@@ -23,6 +23,7 @@ const (
 	PeopleFilterClauseRoleLead       PeopleFilterClauseRole = "lead"
 	PeopleFilterClauseRoleMentioned  PeopleFilterClauseRole = "mentioned"
 	PeopleFilterClauseRoleInvolved   PeopleFilterClauseRole = "involved"
+	PeopleFilterClauseRoleCommenter  PeopleFilterClauseRole = "commenter"
 )
 
 func (e PeopleFilterClauseRole) ToPointer() *PeopleFilterClauseRole {
@@ -57,6 +58,8 @@ func (e *PeopleFilterClauseRole) UnmarshalJSON(data []byte) error {
 	case "mentioned":
 		fallthrough
 	case "involved":
+		fallthrough
+	case "commenter":
 		*e = PeopleFilterClauseRole(v)
 		return nil
 	default:

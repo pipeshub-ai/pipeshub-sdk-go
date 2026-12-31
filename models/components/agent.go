@@ -49,6 +49,8 @@ type Model struct {
 	ModelFriendlyName *string `json:"modelFriendlyName,omitzero"`
 	// The model's own reasoning effort, read from its stored configuration. It applies only when the chat request sets no `reasoningEffort` and the agent has no `defaultReasoningEffort`. Omitted when nothing valid is stored; `none` is a legacy value that runs as `low`.
 	DefaultReasoningEffort *ModelDefaultReasoningEffort `json:"defaultReasoningEffort,omitzero"`
+	// The effort the admin typed for this model, sent to the provider as written. It applies like `defaultReasoningEffort` and is returned in its place; never both.
+	CustomReasoningEffort *string `json:"customReasoningEffort,omitzero"`
 }
 
 func (m Model) MarshalJSON() ([]byte, error) {
@@ -123,6 +125,13 @@ func (m *Model) GetDefaultReasoningEffort() *ModelDefaultReasoningEffort {
 		return nil
 	}
 	return m.DefaultReasoningEffort
+}
+
+func (m *Model) GetCustomReasoningEffort() *string {
+	if m == nil {
+		return nil
+	}
+	return m.CustomReasoningEffort
 }
 
 type ModelUnionType string

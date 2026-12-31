@@ -10,13 +10,14 @@ import (
 )
 
 // ConnectorInstanceAccessLimit - Set when only some people may open the connector: CREATOR its creator,
-// ORG the members of its organization. A member is never listed a limited
+// ORG the members of its organization, NONE nobody. A member is never listed a limited
 // connector its limit refuses; an admin sees every one with this field.
 type ConnectorInstanceAccessLimit string
 
 const (
 	ConnectorInstanceAccessLimitCreator ConnectorInstanceAccessLimit = "CREATOR"
 	ConnectorInstanceAccessLimitOrg     ConnectorInstanceAccessLimit = "ORG"
+	ConnectorInstanceAccessLimitNone    ConnectorInstanceAccessLimit = "NONE"
 )
 
 func (e ConnectorInstanceAccessLimit) ToPointer() *ConnectorInstanceAccessLimit {
@@ -27,7 +28,7 @@ func (e ConnectorInstanceAccessLimit) ToPointer() *ConnectorInstanceAccessLimit 
 func (e *ConnectorInstanceAccessLimit) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "CREATOR", "ORG":
+		case "CREATOR", "ORG", "NONE":
 			return true
 		}
 	}
@@ -234,7 +235,7 @@ type ConnectorInstance struct {
 	// A sync or deletion holds the connector
 	IsLocked *bool `json:"isLocked,omitzero"`
 	// Set when only some people may open the connector: CREATOR its creator,
-	// ORG the members of its organization. A member is never listed a limited
+	// ORG the members of its organization, NONE nobody. A member is never listed a limited
 	// connector its limit refuses; an admin sees every one with this field.
 	//
 	AccessLimit optionalnullable.OptionalNullable[ConnectorInstanceAccessLimit] `json:"accessLimit,omitzero"`

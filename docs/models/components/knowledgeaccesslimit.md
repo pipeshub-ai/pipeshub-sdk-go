@@ -25,3 +25,4 @@ custom := components.KnowledgeAccessLimit("custom_value")
 | ----------------------------- | ----------------------------- |
 | `KnowledgeAccessLimitCreator` | CREATOR                       |
 | `KnowledgeAccessLimitOrg`     | ORG                           |
+| `KnowledgeAccessLimitNone`    | NONE                          |

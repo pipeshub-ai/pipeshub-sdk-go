@@ -15,6 +15,7 @@ type KnowledgeAccessLimit string
 const (
 	KnowledgeAccessLimitCreator KnowledgeAccessLimit = "CREATOR"
 	KnowledgeAccessLimitOrg     KnowledgeAccessLimit = "ORG"
+	KnowledgeAccessLimitNone    KnowledgeAccessLimit = "NONE"
 )
 
 func (e KnowledgeAccessLimit) ToPointer() *KnowledgeAccessLimit {
@@ -25,7 +26,7 @@ func (e KnowledgeAccessLimit) ToPointer() *KnowledgeAccessLimit {
 func (e *KnowledgeAccessLimit) IsExact() bool {
 	if e != nil {
 		switch *e {
-		case "CREATOR", "ORG":
+		case "CREATOR", "ORG", "NONE":
 			return true
 		}
 	}

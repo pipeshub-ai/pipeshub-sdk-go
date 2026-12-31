@@ -30,3 +30,4 @@ custom := components.AppliedFiltersRole("custom_value")
 | `AppliedFiltersRoleLead`       | lead                           |
 | `AppliedFiltersRoleMentioned`  | mentioned                      |
 | `AppliedFiltersRoleInvolved`   | involved                       |
+| `AppliedFiltersRoleCommenter`  | commenter                      |
